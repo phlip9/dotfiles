@@ -1,6 +1,5 @@
 # o11y collector: host exporters, vmagent scraper, Alloy profiler + logs.
-# Pushes to local server (loopback) or `remote` (HTTPS + basic auth); logs
-# push to the local server only for now.
+# Pushes to local server (loopback) or `remote` (HTTPS + basic auth).
 # See: doc/o11y/README.md
 {
   config,
@@ -79,7 +78,8 @@ in
               defaultText = lib.literalExpression "config.networking.hostName";
               description = ''
                 Basic auth user in server's `htpasswdFile`. Server stamps
-                metrics w/ `instance=<username>`; keep equal to
+                metrics w/ `instance=<username>` and logs w/
+                `host_name=<username>`; keep equal to
                 `collector.profiling.hostLabel`.
               '';
             };
