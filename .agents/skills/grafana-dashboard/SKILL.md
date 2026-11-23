@@ -1,24 +1,26 @@
 ---
 name: grafana-dashboard
-description: Use before any Grafana work on grafana.phlip9.com, incl. every mcp-grafana tool call - querying metrics, reading dashboards, and designing, building, updating, or promoting dashboards (nixos/sauna/grafana/*.json, Git Sync from master, Scratch-folder previews)
+description: Use before any Grafana work on grafana.phlip9.com, incl. every mcp-grafana tool call - querying metrics, profiles, or logs, reading dashboards, and designing, building, updating, or promoting dashboards (nixos/sauna/grafana/*.json, Git Sync from master, Scratch-folder previews)
 ---
 
 # grafana
 
 `grafana.phlip9.com`: Grafana 13 OSS, VictoriaMetrics (metrics) + Pyroscope
-(profiles, see [Profiles](#profiles)) datasources, dashboards Git Sync'd from
-`master`. Basics apply to any Grafana work; the rest is for building and
-changing dashboards.
+(profiles, see [Profiles](#profiles)) + VictoriaLogs (logs, see
+[Logs](#logs)) datasources, dashboards Git Sync'd from `master`. Basics apply
+to any Grafana work; the rest is for building and changing dashboards.
 
-Hosts (`instance=<host>` on metrics, `host=<host>` on profiles):
+Hosts (`instance=<host>` on metrics, `host=<host>` on profiles,
+`host_name=<host>` on logs):
 
-- `sauna`: the server (VictoriaMetrics, Pyroscope, Grafana, vmalert,
-  Alertmanager, blackbox, all services) + its own collector.
+- `sauna`: the server (VictoriaMetrics, Pyroscope, VictoriaLogs, Grafana,
+  vmalert, Alertmanager, blackbox, all services) + its own collector.
 - `phlipdesk`: NAT'd desktop, collector only (jobs `node-exporter`,
   `nixos-exporter`, `vmagent`, `alloy`), no alerts, may be off/suspended:
   gaps are normal. Data since 2026-11-21.
 - Collector: each host's `vmagent` scrapes its jobs and remote-writes to
-  VictoriaMetrics (no VM-side scraping); Alloy pushes profiles to Pyroscope.
+  VictoriaMetrics (no VM-side scraping); Alloy pushes profiles to Pyroscope
+  and its journal to VictoriaLogs.
 
 ## Basics
 
@@ -29,6 +31,8 @@ Hosts (`instance=<host>` on metrics, `host=<host>` on profiles):
 - Metrics datasource: `{"type": "victoriametrics-metrics-datasource", "uid":
   "victoriametrics"}` (PromQL + MetricsQL). `victoriametrics` is the
   `datasourceUid` for mcp `query_prometheus` / `list_prometheus_*`.
+- Logs datasource: `{"type": "victoriametrics-logs-datasource", "uid":
+  "victorialogs"}` (LogsQL, not LogQL), see [Logs](#logs).
 - Schema: v2 only. Panels in `spec.elements.<key>` (kind `Panel`), placed by
   `spec.layout` (RowsLayout, GridLayout, TabsLayout, AutoGridLayout items ->
   `ElementReference`), variables in `spec.variables[]`. A panel query:
@@ -378,6 +382,93 @@ Continuous profiling: Alloy eBPF on every host samples all its processes
   since batching.
 - Don't query huge `maxNodes` (>= 1e6) by hand: Pyroscope RSS jumps to
   ~1 GiB.
+
+## Logs
+
+Journal logs (system + user journals) of every collector host: Alloy
+`loki.source.journal` -> Loki push (sauna: loopback; others: HTTPS ingest)
+-> VictoriaLogs on sauna (127.0.0.1:9428, 90d). No logs dashboards yet.
+
+- Datasource: `{"type": "victoriametrics-logs-datasource", "uid":
+  "victorialogs"}` (also the mcp `datasourceUid`). LogsQL, not LogQL.
+- One row per journal entry: `_time` = journal receive time (UTC), `_msg`
+  = MESSAGE, `level` = PRIORITY 0-7 as `emerg alert crit error warning
+  notice info debug` (sender-supplied, absent w/o PRIORITY), `host_name`
+  (pinned from the ingest login; not `_HOSTNAME`), `service_name`
+  (profiles' values + `kernel`, `journal/unspecified`), and every other
+  journal field by name (`_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT`, `_PID`,
+  `_BOOT_ID`, `_TRANSPORT`, ...). Values come back as strings.
+- Streams = `{host_name, service_name}`; `{...}` matches only these
+  (`{_SYSTEMD_UNIT="x"}` is silently empty: use `_SYSTEMD_UNIT:="x"`).
+- Joins: `host_name` = metrics `instance` = profiles `host`;
+  `service_name` = profiles' `service_name`.
+- Health (VictoriaMetrics): job `alloy` `loki_source_journal_*`,
+  `loki_write_*`, `loki_process_dropped_lines_total`; job `victorialogs`
+  `vl_*`. Not shipped (still in the host's journal): entries > 1 MiB,
+  backlog > 12h at Alloy (re)start. Crash -> ~10s of duplicates.
+- Cost: no default time range (all 90d). Pass both HTTP `start` + `end`
+  (they intersect any `_time:` filter), then a stream filter, words, regex
+  last, `| fields` early. `limit` bounds output, not scan work.
+- Order: HTTP `limit` returns newest first only if no pipe prevents it
+  (`stats`, `stream_context`, bare `| limit`); else add `| sort`.
+- Paths:
+  1. sauna loopback, NDJSON: `VL=http://127.0.0.1:9428/select/logsql`.
+     `query` (`query start end limit timeout`; time = RFC3339 `Z`, unix s,
+     `now`, `-1h`; `[start, end)`), `hits` + `stats_query_range` (need
+     `step`; bounds round out to whole buckets, so bound w/ `_time:`;
+     `hits` `field=`), `stats_query`, `field_names`, `field_values`
+     (`field`, `limit`), `streams`.
+  2. mcp `loki` tools (2.3.0, LogsQL in `logql`, pass `startRfc3339` +
+     `endRfc3339`, default 1h): `query_loki_logs {limit}` (newest first,
+     default 10, max 500; keep the default direction, reverse locally:
+     `forward` on a full page drops the newest row),
+     `list_loki_label_{names,values}` (any field), `query_loki_stats`
+     (`entries` = rows of a filter-only query; w/ your own `| stats`, the
+     sum of its numbers). No patterns; avoid `analyze_loki_labels`.
+  3. elsewhere: Grafana proxy `/api/datasources/proxy/uid/victorialogs` +
+     the `VL` path, `Authorization: Bearer` mcp-sa-token; read-only
+     allowlist, tenant 0:0 (`nixos/mods/o11y/server/logs.nix`).
+
+```logsql
+_time:1h   _time:[2026-11-23T03:00Z, 2026-11-23T04:00Z)  # last 1h; window
+{host_name="sauna",service_name="nginx"}  # stream filter (fast)
+{service_name=~"nginx|sshd"}              # or: in ("nginx","sshd")
+failed   i(failed)   fail*                # word (case-sens.); any case; prefix
+"conn refused"   ~"row [0-9]+"   *efuse*  # phrase; RE2 regex, substr (slow)
+level:in(crit,error)   _SYSTEMD_UNIT:="nginx.service"   PRIORITY:<=3
+field:*   level:""   (a OR b) NOT c       # present; absent; logic
+| fields _time, service_name, level, _msg
+| sort by (_time desc) | limit 20
+| stats by (service_name) count() as rows, count() if (level:=error) as errs
+| stats by (_time:5m) count() as rows | sort by (_time)
+| top 10 by (service_name)
+| unpack_json fields (msg, code) result_prefix "j."   # JSON _msg
+| extract "from <ip> port <port> "                    # pattern -> fields
+| stream_context before 3 after 3 time_window 5m      # first pipe
+```
+
+```bash
+# one unit's errors in a window
+$ curl -sS $VL/query -d limit=100 \
+    -d start=2026-11-23T03:00:00Z -d end=2026-11-23T04:00:00Z \
+    --data-urlencode 'query={host_name="sauna",service_name="nginx"}
+      level:in(emerg,alert,crit,error) | fields _time, level, _msg'
+# noisiest units over 1d w/ error counts
+$ curl -sS $VL/query -d start=-1d -d end=now \
+    --data-urlencode 'query={host_name="sauna"}
+      | stats by (service_name) count() as rows,
+          count() if (level:in(emerg,alert,crit,error)) as errs
+      | sort by (rows desc) | limit 15'
+# context around one unit's errors (minutes, small window)
+$ curl -sS $VL/query -d start=-10m -d end=now \
+    --data-urlencode 'query={host_name="sauna",service_name="nginx"}
+      level:=error | stream_context before 3 after 3 time_window 5m
+      | fields _time, _msg'
+# error counts per hour per unit, exactly the last day
+$ curl -sS $VL/hits -d step=1h -d field=service_name \
+    --data-urlencode 'query=_time:1d {host_name="sauna"}
+      level:in(emerg,alert,crit,error)' | jq -c '.hits[] | {fields, total}'
+```
 
 ## Gotchas
 
