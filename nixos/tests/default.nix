@@ -30,7 +30,11 @@ let
     pkgs.testers.runNixOSTest {
       # test module (NOT a NixOS module)
       imports = [
-        { extraPythonPackages = ps: [ (testlib ps) ]; }
+        {
+          extraPythonPackages = ps: [ (testlib ps) ];
+          # Eval-time checks of what the real machines deploy.
+          _module.args = { inherit nixosConfigs; };
+        }
         testModule
       ];
 
@@ -85,6 +89,7 @@ in
   o11y = runNixOSTest ./o11y.nix;
   o11y-alerting = runNixOSTest ./o11y-alerting.nix;
   o11y-ingest = runNixOSTest ./o11y-ingest.nix;
+  o11y-logs = runNixOSTest ./o11y-logs.nix;
   # Offline check of sauna's alert rules + routing, not a NixOS test
   o11y-alerting-unit = import ./o11y-alerting-unit.nix {
     inherit nixosConfigs pkgs;
