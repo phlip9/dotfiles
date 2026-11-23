@@ -86,6 +86,9 @@
   services.phlip9-o11y.collector = {
     enable = true;
     profiling.enable = true;
+    # Alloy journal -> sauna VictoriaLogs, 12h catch-up (module default).
+    # see: nixos/mods/o11y/collector/logs.nix
+    logs.enable = true;
     remote = {
       url = "https://sauna.phlip9.com/o11y";
       passwordFile = config.sops.secrets.o11y-ingest-password.path;
