@@ -26,24 +26,30 @@ rec {
     # Alloy `pyroscope.write` appends `pushProcedure` to `profilesPath`.
     profilesPath = "/profiles";
     pushProcedure = "/push.v1.PusherService/Push";
+    # Alloy `loki.write` posts to `logsPath` + `logsPush.path`.
+    logsPath = "/logs";
 
-    # Interpolated unescaped into VM's `extra_label=instance=<user>` query;
-    # restrict to URL-safe hostname chars (superset of `networking.hostName`).
+    # Interpolated unescaped into VM's `extra_label=instance=<user>` and VL's
+    # `extra_fields=host_name=<user>` queries; restrict to URL-safe hostname
+    # chars (superset of `networking.hostName`).
     usernameRegex = "^[A-Za-z0-9_-]+$";
   };
 
   # VictoriaLogs Loki push endpoint + its fixed query. Local collectors push
-  # here directly (./logs.nix); the remote ingest location must proxy to the
-  # same path + query w/ the authenticated host.
+  # here directly (./logs.nix); the remote ingest location (../server/
+  # ingest.nix) proxies to the same path + query w/ the authenticated host.
   logsPush = {
     path = "/insert/loki/api/v1/push";
 
-    # `host`: pinned `host_name` (`ingest.usernameRegex` chars or an nginx
-    # var, interpolated unescaped). Extra fields override same-named client
-    # fields. Explicit `_stream_fields` turns every other label (`level`)
-    # into a plain field. `_msg_field` renames the JSON line's MESSAGE key.
-    # `job` is the source's mandatory routing label: drop it.
+    # `host`: pinned `host_name`, interpolated unescaped: `ingest.usernameRegex`
+    # chars or an nginx var holding them (no `&`, `,`, `=`, `%`, `+`, or
+    # whitespace to split the query or the `extra_fields` list). Extra fields
+    # override same-named client fields (labels, JSON keys, metadata).
+    # Explicit `_stream_fields` turns every other label (`level`) into a
+    # plain field. `_msg_field` renames the JSON line's MESSAGE key. `job` is
+    # the source's mandatory routing label: drop it.
     # see: <VictoriaLogs>/app/vlinsert/insertutil/common_params.go
+    # see: <VictoriaLogs>/lib/logstorage/log_rows.go `GetLogRows`
     query =
       host:
       builtins.concatStringsSep "&" [
