@@ -38,7 +38,7 @@
       secret = name: text: pkgs.writeText name "${text}\n";
 
       emit = phlipPkgs.writeTypedPython3Bin "journal-emit" { } (
-        ./o11y-logs-collector/journal-emit.py
+        ./lib/journal-emit.py
       );
     in
     {
