@@ -1,5 +1,5 @@
-# Observability module: metrics, dashboards, alerting, profiling. Two roles
-# under `services.phlip9-o11y`, each w/ its own `enable`:
+# Observability module: metrics, dashboards, alerting, profiling, logs. Two
+# roles under `services.phlip9-o11y`, each w/ its own `enable`:
 #
 # - `server` (./server): storage, query, dashboards, alerting
 #   - VictoriaMetrics (metrics storage + query): ./server/default.nix
@@ -7,6 +7,7 @@
 #   - Grafana + Git Sync + nginx vhost: ./server/grafana.nix
 #   - vmalert + Alertmanager: ./server/alerting.nix
 #   - Pyroscope (profile storage): ./server/pyroscope.nix
+#   - VictoriaLogs (log storage) + read-only query listener: ./server/logs.nix
 #   - nginx ingest endpoints for remote collectors: ./server/ingest.nix
 # - `collector` (./collector): this host's metrics + profiles, pushed to
 #   this host's server or `collector.remote`
