@@ -618,7 +618,7 @@ in
       enable = true;
       # Alloy eBPF, whole host: on-CPU at 49 Hz, off-CPU at 0.02 (module
       # defaults).
-      # see: nixos/mods/o11y/collector/alloy.nix
+      # see: nixos/mods/o11y/collector/profiling.nix
       profiling.enable = true;
     };
   };

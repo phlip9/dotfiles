@@ -20,7 +20,7 @@ let
 
   # Shorten collection and discovery for the exit test. A push gets one
   # collect interval, and the stopped target is retained for two.
-  # see: nixos/mods/o11y/collector/alloy.nix
+  # see: nixos/mods/o11y/collector/profiling.nix
   collectIntervalS = 3;
   refreshIntervalMs = 500;
   ingestPassword = "machine-test-password-0123456789";

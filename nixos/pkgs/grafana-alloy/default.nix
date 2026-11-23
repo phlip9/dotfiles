@@ -5,7 +5,7 @@
 #
 # The profiling patches preserve labels across process exits, bound profile
 # size, and batch pushes to Pyroscope.
-# see: nixos/mods/o11y/collector/alloy.nix
+# see: nixos/mods/o11y/collector/profiling.nix
 {
   fetchFromGitHub,
   fetchNpmDeps,

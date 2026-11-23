@@ -46,6 +46,7 @@ in
   imports = [
     ./nixos-exporter.nix
     ./alloy.nix
+    ./profiling.nix
   ];
 
   options.services.phlip9-o11y.collector = {

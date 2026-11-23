@@ -5,7 +5,7 @@
 #   Alloy pyroscope.ebpf --push--> Pyroscope --query--> Grafana (datasource +
 #   (every process)                127.0.0.1:4040       Profiles Drilldown app)
 #
-# - Alloy (see ../collector/alloy.nix) pushes profiles of every process.
+# - Alloy (see ../collector/profiling.nix) pushes profiles of every process.
 # - Pyroscope (127.0.0.1:4040) stores profiles on local disk and serves
 #   queries. Single-node monolith (`-target=all`) w/ v2 storage.
 # - Grafana gets a Pyroscope datasource (see ./grafana.nix).
