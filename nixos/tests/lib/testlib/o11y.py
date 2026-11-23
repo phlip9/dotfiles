@@ -1,4 +1,4 @@
-"""Shared o11y helpers (VictoriaMetrics, Pyroscope, Prometheus metrics).
+"""Shared o11y helpers (VictoriaMetrics, VictoriaLogs, Pyroscope, metrics).
 
 Keep the `testlib` helper table in sync when adding/changing exports.
 see: .agents/skills/nixos-test/SKILL.md
@@ -20,8 +20,10 @@ from . import (
 )
 
 VM_URL = "http://127.0.0.1:8428"
+VL_URL = "http://127.0.0.1:9428"
 PYRO_URL = "http://127.0.0.1:4040"
 VMAGENT_URL = "http://127.0.0.1:8429"
+ALLOY_URL = "http://127.0.0.1:12345"
 
 
 # --- Prometheus text metrics --- #
@@ -116,6 +118,87 @@ def wait_for_vm_labels(
         promql,
         timeout=timeout,
     )
+
+
+# --- VictoriaLogs --- #
+
+
+def _no_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """JSON object hook: fail on duplicate keys (json.loads keeps the last)."""
+    keys = [key for key, _ in pairs]
+    assert len(keys) == len(set(keys)), ("duplicate fields", keys)
+    return dict(pairs)
+
+
+def vl_query(
+    node: Machine,
+    query: str,
+    *,
+    tenant: tuple[int, int] = (0, 0),
+    url: str = VL_URL,
+    timeout: dt.timedelta = CMD_TIMEOUT,
+) -> list[dict[str, Any]]:
+    """Flush, then run a LogsQL query on raw VictoriaLogs in `tenant`.
+
+    Quiet `execute` (safe in polls). Returns one dict per row; fails on
+    duplicate field names in a row.
+    """
+    base = shlex.quote(url)
+    account, project = tenant
+    rc, out = node.execute(
+        f"{CURL} -f -X POST {base}/internal/force_flush && "
+        f"{CURL} -f -H 'AccountID: {account}' -H 'ProjectID: {project}' "
+        f"{base}/select/logsql/query "
+        f"--data-urlencode query={shlex.quote(query)}",
+        timeout=timeout,
+    )
+    assert rc == 0, (rc, out)
+    return [
+        json.loads(line, object_pairs_hook=_no_dup_keys)
+        for line in out.splitlines()
+        if line
+    ]
+
+
+def vl_wait_rows(
+    node: Machine,
+    query: str,
+    n: int = 1,
+    *,
+    url: str = VL_URL,
+    timeout: dt.timedelta = WAIT_TIMEOUT,
+) -> list[dict[str, Any]]:
+    """Poll `query` (tenant 0:0) until exactly `n` rows; fail fast on more."""
+    last: list[list[dict[str, Any]]] = [[]]
+
+    def poll() -> list[dict[str, Any]] | None:
+        rows = vl_query(node, query, url=url)
+        last[0] = rows
+        assert len(rows) <= n, ("too many rows", query, rows)
+        return rows if len(rows) == n else None
+
+    try:
+        return wait_for_value(poll, f"{n} rows for {query}", timeout=timeout)
+    except Exception:
+        print(f"last rows for {query}: {last[0]}")
+        raise
+
+
+def vl_tenants(
+    node: Machine,
+    *,
+    url: str = VL_URL,
+    timeout: dt.timedelta = CMD_TIMEOUT,
+) -> list[tuple[int, int]]:
+    """Every tenant (`AccountID`, `ProjectID`) holding rows, after a flush."""
+    base = shlex.quote(url)
+    out = node.succeed(
+        f"{CURL} -f -X POST {base}/internal/force_flush && "
+        f"{CURL} -f {base}/select/tenant_ids",
+        timeout=timeout,
+    )
+    tenants = json.loads(out)
+    return sorted((ten["account_id"], ten["project_id"]) for ten in tenants)
 
 
 # --- Pyroscope Connect query API --- #
