@@ -1,13 +1,16 @@
 # Exercise whole-host eBPF profiling in one NixOS VM.
-# why VM: eBPF and perf events need the guest kernel.
+# why VM: eBPF and perf events need the guest kernel (also: a real kernel
+# log for the journal pipeline).
 #
-#   Alloy   -> nginx (HTTPS) -> Pyroscope
-#   vmagent -> nginx (HTTPS) -> VictoriaMetrics
+#   Alloy (profiles + journal) -> nginx (HTTPS) -> Pyroscope, VictoriaLogs
+#   vmagent                    -> nginx (HTTPS) -> VictoriaMetrics
 #
 # - Collection: non-root Alloy capabilities, symbolized frames, unit labels
 #   (incl. user slice vs a system unit named `user-<uid>`).
 # - Regressions: off-CPU probe lifetime, exited targets, and PID fan-out.
 # - Delivery: authenticated profile pushes, batching, and scrape metrics.
+# - Logs: both pipelines in one Alloy process under the full unit; a kernel
+#   ring buffer entry arrives as `service_name="kernel"`.
 #
 # Push through the VM's own ingress to exercise remote collector config.
 # see: nixos/tests/o11y-ingest.nix
@@ -98,6 +101,11 @@ in
             secretsManagerKeyFile = secret "gf-sm-key" "test-sm-key-0123456789";
           };
           profiling.enable = true;
+          logs = {
+            enable = true;
+            # The VM disk is small.
+            minFreeDiskSpace = "64MiB";
+          };
           ingest = {
             enable = true;
             vhost = "machine";
@@ -115,6 +123,12 @@ in
             collectInterval = "${toString collectIntervalS}s";
             refreshInterval = "${toString refreshIntervalMs}ms";
             testHooks = true;
+          };
+          logs = {
+            enable = true;
+            # Short: the kernel entry check doesn't wait out the 15s
+            # remote default.
+            batchWait = "250ms";
           };
         };
       };
@@ -191,16 +205,18 @@ in
         wait_for_value,
     )
     from testlib.o11y import (
+        ALLOY_URL,
         PYRO_URL,
+        VL_URL,
         metric_sum,
         metrics_scrape,
         pyro_fn_names,
         pyro_label_values,
         pyro_post as _pyro_post,
+        vl_wait_rows,
         wait_for_vm_labels,
     )
 
-    ALLOY_URL = "http://127.0.0.1:12345"
     # Allow for BPF load, the first Alloy push, and Pyroscope indexing.
     PROFILE_TIMEOUT = dt.timedelta(seconds=90)
     # Bound polls for discovery and flush events even under host load.
@@ -434,6 +450,9 @@ in
             "| jq -c '.[] | {id: .localID, health: .health}'",
             f"{CURL} {PYRO_URL}/ready",
             "tail -n 20 /var/log/nginx/access.log",
+            "journalctl --no-pager -o cat -u victorialogs | tail -n 30",
+            f"{CURL} {VL_URL}/select/logsql/query "
+            "--data-urlencode 'query=_time:5m | limit 20'",
             "journalctl --no-pager -o cat -u nginx | tail -n 20",
         ],
     )]
@@ -470,6 +489,34 @@ in
             assert alloy_uid != "0", alloy_uid
             assert caps == ALLOY_CAPS, caps
             assert decode_caps(status["CapAmb"]) == ALLOY_CAPS, status
+
+        with subtest("Journal pipeline ships a kernel entry next to profiles"):
+            config = machine.succeed(
+                "cat /etc/alloy/config.alloy", timeout=CMD_TIMEOUT
+            )
+            assert 'pyroscope.ebpf "host"' in config, config
+            assert 'loki.source.journal "host"' in config, config
+            assert 'batch_wait = "250ms"' in config, config
+            journal_gid = machine.succeed(
+                "getent group systemd-journal | cut -d: -f3",
+                timeout=CMD_TIMEOUT,
+            ).strip()
+            groups = proc_status("alloy")["Groups"].split()
+            assert journal_gid in groups, groups
+
+            # Root writes to the ring buffer; journald reads it back as
+            # `_TRANSPORT=kernel` (no cgroup).
+            machine.succeed(
+                "echo '<6>o11ykmsg hello' > /dev/kmsg", timeout=CMD_TIMEOUT
+            )
+            wait_for_http(machine, f"{VL_URL}/health", timeout=UP_TIMEOUT)
+            (row,) = vl_wait_rows(machine, '"o11ykmsg"')
+            want = '{host_name="machine",service_name="kernel"}'
+            assert row["_stream"] == want, row
+            assert row["_TRANSPORT"] == "kernel", row
+            assert row["_msg"] == "o11ykmsg hello", row
+            assert row["level"] == "info", row
+            assert "_SYSTEMD_CGROUP" not in row, row
 
         with subtest("CPU profile includes named user and kernel frames"):
             names = wait_for_profile(
@@ -834,6 +881,19 @@ in
         for svc in ["alloy", "pyroscope"]:
             status = proc_status(svc)
             print(f"{svc}: VmRSS {status['VmRSS']}, VmHWM {status['VmHWM']}")
+        # Log push sizes (boot journal catch-up + steady state), for the
+        # ingest body limit.
+        scrape = alloy_scrape()
+        for hist in ["request_size_bytes", "batch_size_bytes"]:
+            name = f"loki_write_{hist}"
+            count = metric_sum(scrape, f"{name}_count")
+            total = metric_sum(scrape, f"{name}_sum")
+            print(f"alloy {name}: {count:.0f} pushes, {total:.0f} B, "
+                  f"avg {total / max(count, 1):.0f} B")
+        print("\n".join(
+            line for line in scrape
+            if line.startswith("loki_write_request_size_bytes_bucket")
+        ))
         print(machine.succeed(
             "systemctl show alloy pyroscope -p Id -p CPUUsageNSec "
             "-p MemoryCurrent -p MemoryPeak; "
