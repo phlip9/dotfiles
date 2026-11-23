@@ -227,6 +227,309 @@ tests:
         alertname: ProfilesDropped
         exp_alerts: []
 
+  # Read-only 10m-13m (a dip), then from 21m on: fires only once it held 5m.
+  - name: VictoriaLogsNotStoring fires on read-only held 5m
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs"}
+        values: 0x9 1x3 0x6 1x20
+    alert_rule_test:
+      - eval_time: 13m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 24m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 25m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              instance: sauna
+              reason: read_only
+            exp_annotations:
+              summary: "VictoriaLogs not storing logs: read_only"
+              description: >-
+                read_only: free disk on / (inserts get 429, shippers retry).
+                Else rows lost: journalctl -u victorialogs -g
+                'skipping|dropping'
+
+  # One too-old row at 10m fires at once, for the 15m window. `debug` drops
+  # (client asked to discard) never fire.
+  - name: VictoriaLogsNotStoring fires on any non-debug row drop
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_rows_dropped_total{job="victorialogs", instance="sauna",
+          reason="too_small_timestamp"}
+        values: 0x9 1x30
+      - series: >-
+          vl_rows_dropped_total{job="victorialogs", instance="sauna",
+          reason="debug"}
+        values: 0+5x40
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs"}
+        values: 0x40
+    alert_rule_test:
+      - eval_time: 9m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 10m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: &vl_too_small
+          - exp_labels:
+              severity: warn
+              instance: sauna
+              reason: too_small_timestamp
+            exp_annotations:
+              summary: "VictoriaLogs not storing logs: too_small_timestamp"
+              description: >-
+                read_only: free disk on / (inserts get 429, shippers retry).
+                Else rows lost: journalctl -u victorialogs -g
+                'skipping|dropping'
+      - eval_time: 24m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: *vl_too_small
+      - eval_time: 25m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+
+  # Read-only needs >= 4 samples in 5m, all 1. First-ever sample is 1 (VL
+  # starts read-only): quiet until the 4th sample. A sparse 1 (every 3m)
+  # and a short run whose scrapes then stop never fire.
+  - name: VictoriaLogsNotStoring read-only needs sample coverage
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs"}
+        values: _x5 1x10
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs/sparse"}
+        values: _x5 1 _x2 1 _x2 1 _x2 1 _x2 1
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs/stopped"}
+        values: 0x9 1x2
+    alert_rule_test:
+      - eval_time: 5m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 8m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: &vl_read_only
+          - exp_labels:
+              severity: warn
+              instance: sauna
+              reason: read_only
+            exp_annotations:
+              summary: "VictoriaLogs not storing logs: read_only"
+              description: >-
+                read_only: free disk on / (inserts get 429, shippers retry).
+                Else rows lost: journalctl -u victorialogs -g
+                'skipping|dropping'
+
+  # The sparse + stopped series alone (no steady series): never fires, e.g.
+  # at 15m the stopped one's last 1s (10m-12m) are still in the window.
+  - name: VictoriaLogsNotStoring ignores sparse + stale read-only samples
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs/sparse"}
+        values: _x5 1 _x2 1 _x2 1 _x2 1 _x2 1
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs"}
+        values: 0x9 1x2
+    alert_rule_test:
+      - eval_time: 12m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+
+  # Firing read-only resolves soon after its scrapes stop (< 4 samples).
+  - name: VictoriaLogsNotStoring read-only resolves when scrapes stop
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs"}
+        values: 0x5 1x10
+    alert_rule_test:
+      - eval_time: 16m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: *vl_read_only
+      - eval_time: 19m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+
+  # Read-only + a drop at once: one alert per reason.
+  - name: VictoriaLogsNotStoring reports read-only + drops together
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="sauna",
+          path="/var/lib/victorialogs"}
+        values: 0x4 1x20
+      - series: >-
+          vl_rows_dropped_total{job="victorialogs", instance="sauna",
+          reason="too_many_fields"}
+        values: 0x9 5x20
+    alert_rule_test:
+      - eval_time: 12m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              instance: sauna
+              reason: read_only
+            exp_annotations:
+              summary: "VictoriaLogs not storing logs: read_only"
+              description: >-
+                read_only: free disk on / (inserts get 429, shippers retry).
+                Else rows lost: journalctl -u victorialogs -g
+                'skipping|dropping'
+          - exp_labels:
+              severity: warn
+              instance: sauna
+              reason: too_many_fields
+            exp_annotations:
+              summary: "VictoriaLogs not storing logs: too_many_fields"
+              description: >-
+                read_only: free disk on / (inserts get 429, shippers retry).
+                Else rows lost: journalctl -u victorialogs -g
+                'skipping|dropping'
+
+  # `job="victorialogs"` from another host (remote writers pick `job`):
+  # only the server's own instance counts.
+  - name: VictoriaLogsNotStoring ignores other hosts' victorialogs job
+    interval: 1m
+    input_series:
+      - series: >-
+          vl_storage_is_read_only{job="victorialogs", instance="phlipdesk",
+          path="/var/lib/victorialogs"}
+        values: 1x40
+      - series: >-
+          vl_rows_dropped_total{job="victorialogs", instance="phlipdesk",
+          reason="too_small_timestamp"}
+        values: 0+1x40
+    alert_rule_test:
+      - eval_time: 20m
+        groupname: logs
+        alertname: VictoriaLogsNotStoring
+        exp_alerts: []
+
+  # Alloy creates the drop counter at 0 per reason. 3 entries dropped at
+  # 10m fire at once, for the 15m window.
+  - name: LogsDropped fires on any dropped batch
+    interval: 1m
+    input_series:
+      - series: >-
+          loki_write_dropped_entries_total{job="alloy", instance="sauna",
+          component_id="loki.write.local", host="127.0.0.1:9428",
+          reason="ingester_error"}
+        values: 0x9 3x30
+      - series: >-
+          loki_write_dropped_entries_total{job="alloy", instance="sauna",
+          component_id="loki.write.local", host="127.0.0.1:9428",
+          reason="batch_too_large"}
+        values: 0x40
+    alert_rule_test:
+      - eval_time: 9m
+        groupname: logs
+        alertname: LogsDropped
+        exp_alerts: []
+      - eval_time: 10m
+        groupname: logs
+        alertname: LogsDropped
+        exp_alerts: &logs_dropped
+          - exp_labels:
+              severity: warn
+              instance: sauna
+            exp_annotations:
+              summary: Alloy dropped 3 log entries in 15m
+              description: >-
+                journalctl -u alloy -g 'dropping data' (HTTP status).
+                Oversized entries: loki_process_dropped_lines_total.
+      - eval_time: 24m
+        groupname: logs
+        alertname: LogsDropped
+        exp_alerts: *logs_dropped
+      - eval_time: 25m
+        groupname: logs
+        alertname: LogsDropped
+        exp_alerts: []
+
+  # A counter series that only appears w/ the first drop still counts.
+  - name: LogsDropped counts a drop counter that appears late
+    interval: 1m
+    input_series:
+      - series: >-
+          loki_write_dropped_entries_total{job="alloy", instance="sauna",
+          reason="ingester_error"}
+        values: _x10 2x30
+    alert_rule_test:
+      - eval_time: 12m
+        groupname: logs
+        alertname: LogsDropped
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              instance: sauna
+            exp_annotations:
+              summary: Alloy dropped 2 log entries in 15m
+              description: >-
+                journalctl -u alloy -g 'dropping data' (HTTP status).
+                Oversized entries: loki_process_dropped_lines_total.
+
+  # Too-long lines are dropped by design, and other hosts aren't alerted.
+  # sauna has no write drop series at all (absent = 0).
+  - name: LogsDropped ignores too_long drops + other hosts
+    interval: 1m
+    input_series:
+      - series: >-
+          loki_process_dropped_lines_total{job="alloy", instance="sauna",
+          component_id="loki.process.journal", reason="too_long"}
+        values: _x5 1+1x30
+      - series: >-
+          loki_write_dropped_entries_total{job="alloy", instance="phlipdesk",
+          reason="ingester_error"}
+        values: 0+10x40
+    alert_rule_test:
+      - eval_time: 20m
+        groupname: logs
+        alertname: LogsDropped
+        exp_alerts: []
+
   # Another host's bad values must not fire anything: low memory, full disk,
   # failed unit, reboot, stale timer, bad clock, high load. Every `for` has
   # passed by 40m.

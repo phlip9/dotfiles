@@ -720,6 +720,83 @@ let
     ];
   };
 
+  # Logs: Alloy journal shipper -> VictoriaLogs. TargetDown covers either
+  # one down. Logs are best-effort, so nothing pages. Entries lost centrally
+  # still sit in the sending host's journal.
+  #
+  # VictoriaLogs' own series, scraped by this host's vmagent. Remote writers
+  # pick their own `job`, but the server pins `instance` to their username,
+  # so this host's name is the provenance.
+  vlSelf = ''job="victorialogs", instance="${config.networking.hostName}"'';
+  logsGroup = {
+    name = "logs";
+    rules = [
+      # VictoriaLogs refuses or drops rows; `reason` says which:
+      # - `read_only`: free disk below `server.logs.minFreeDiskSpace`.
+      #   Inserts get 429 and shippers retry, so nothing is lost yet. Free
+      #   space near the reserve can flap, so (in the expr) every sample in
+      #   the last 5m is 1, and there are >= 4 of the ~5 scrapes (1m): one
+      #   may miss, but a first sample, a lone sample after a gap, or the
+      #   last sample before scrapes stop can't fire it. On sauna,
+      #   RootDiskFull (< 5% of /) fires long before the reserve and
+      #   inhibits this.
+      # - `vl_rows_dropped_total` reasons (timestamp outside retention or
+      #   too far ahead, too many fields): rows lost, though the push got a
+      #   2xx. Any drop fires at once. `debug` = the client asked to discard.
+      # Not counted, WARN log only: rows > 2 MiB (Alloy drops lines > 1 MiB
+      # first), field names > 128 B, writes to inactive partitions.
+      # Server-only, like vmalert's own: no `inst` matcher, see `vlSelf`.
+      {
+        alert = "VictoriaLogsNotStoring";
+        expr =
+          let
+            readOnly = "vl_storage_is_read_only{${vlSelf}}[5m]";
+          in
+          lib.concatStrings [
+            "label_set(max by (instance) ("
+            "min_over_time(${readOnly}) == 1"
+            " and count_over_time(${readOnly}) >= 4"
+            ''), "reason", "read_only")''
+            " or sum by (instance, reason) (increase(vl_rows_dropped_total"
+            ''{${vlSelf}, reason!="debug"}[15m])) > 0''
+          ];
+        labels.severity = "warn";
+        annotations = {
+          summary = "VictoriaLogs not storing logs: {{ $labels.reason }}";
+          description = lib.concatStringsSep " " [
+            "read_only: free disk on / (inserts get 429, shippers retry)."
+            "Else rows lost: journalctl -u victorialogs -g 'skipping|dropping'"
+          ];
+        };
+      }
+      # An alerted host's Alloy gave up on log batches: a push error it
+      # doesn't retry (4xx but 429, ex: 401 wrong password, 400 from VL), or
+      # the in-flight batch at the stop-time drain deadline. Any drop is a
+      # loss, so no `for`. Alloy creates the counter at 0 per reason; absent
+      # (logs off) = no alert. Not here: `loki_process_dropped_lines_total
+      # {reason="too_long"}`, lines > 1 MiB dropped by design.
+      # Both drop rules: `increase`, not `increase_pure`, so a counter back
+      # after a scrape gap w/ its old value doesn't fire. Unseen: a drop
+      # before a process's first scrape, or just before it exits.
+      # see: ../collector/logs.nix
+      {
+        alert = "LogsDropped";
+        expr = lib.concatStrings [
+          "sum by (instance) (increase(loki_write_dropped_entries_total"
+          "{${inst}}[15m])) > 0"
+        ];
+        labels.severity = "warn";
+        annotations = {
+          summary = "Alloy dropped {{ $value | humanize }} log entries in 15m";
+          description = lib.concatStringsSep " " [
+            "journalctl -u alloy -g 'dropping data' (HTTP status)."
+            "Oversized entries: loki_process_dropped_lines_total."
+          ];
+        };
+      }
+    ];
+  };
+
   # rbitcoin node. Thresholds assume mainnet.
   rbitcoinGroup = {
     name = "rbitcoin";
@@ -781,6 +858,7 @@ in
   ++ lib.optional cfgExporters.nginx.enable nginxGroup
   ++ lib.optional config.services.nixbot.enable nixbotGroup
   ++ lib.optional cfg.profiling.enable profilingGroup
+  ++ lib.optional cfg.logs.enable logsGroup
   ++ lib.optional (cfgRbitcoin.enable && cfgRbitcoin.metrics) rbitcoinGroup;
 
   # Alertmanager `inhibit_rules`. While a source alert fires, matching target
