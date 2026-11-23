@@ -1,4 +1,5 @@
-# Shared o11y helpers for scrape targets and remote ingest URLs.
+# Shared o11y collector helpers: scrape targets, remote ingest URLs, and the
+# one cgroup -> `service_name` naming policy for all Alloy pipelines.
 { config }:
 
 rec {
@@ -29,4 +30,87 @@ rec {
     # restrict to URL-safe hostname chars (superset of `networking.hostName`).
     usernameRegex = "^[A-Za-z0-9_-]+$";
   };
+
+  # Alloy relabel `rule` blocks: cgroup v2 path -> `service_name`. ONE rule
+  # set for profiles (./profiling.nix) and logs (./logs.nix), so both signals
+  # name a unit the same way:
+  # - system unit: `<unit>`, template instances collapse to `<template>@`
+  # - user sessions + managers: `user-<name>` (fixed-uid normal users) or
+  #   `user-<uid>`
+  # - PID 1 (`init.scope`): `systemd`
+  # - anything else w/o a value yet: `fallback`
+  # `source` is the label holding the path; `prefix` precedes its leading `/`
+  # (`0::` in /proc/<pid>/cgroup, "" in journal `_SYSTEMD_CGROUP`).
+  serviceNameRules =
+    {
+      source,
+      prefix,
+      fallback,
+    }:
+    let
+      lit = builtins.toJSON;
+      # Anchored RE2 matching any slice (ex: workload.slice). Captures `<unit>`
+      # or `<template>@` to collapse template instances.
+      unitRegex = builtins.concatStringsSep "" [
+        "${prefix}/"
+        "(?:[^/]+\\.slice/)+"
+        "([^/@]+@?)[^/]*"
+        "\\.service(?:/.*)?"
+      ];
+      # Path of a user slice + anything below it (sessions, user manager).
+      userSliceRegex =
+        uid:
+        builtins.concatStringsSep "" [
+          "${prefix}/user\\.slice/user-${uid}\\.slice"
+          "(?:/.*)?"
+        ];
+      # Fixed-uid normal users, for naming user-<uid>.slice.
+      isNamed = user: user.isNormalUser && user.uid != null;
+      allUsers = builtins.attrValues config.users.users;
+      namedUsers = builtins.filter isNamed allUsers;
+      # Matches the cgroup path, not the `user-<uid>` value: a system unit
+      # literally named `user-<uid>.service` keeps its own name.
+      userRule = user: ''
+        rule {
+          source_labels = [${lit source}]
+          regex         = ${lit (userSliceRegex (toString user.uid))}
+          target_label  = "service_name"
+          replacement   = ${lit "user-${user.name}"}
+        }
+      '';
+    in
+    ''
+      // Unit or `<template>@` (collapses instances to bound cardinality).
+      // `user@<uid>.service` overridden below.
+      rule {
+        source_labels = [${lit source}]
+        regex         = ${lit unitRegex}
+        target_label  = "service_name"
+      }
+
+      // User sessions + managers -> user-<uid> (overrides user@ above),
+      // then user-<name> for fixed-uid normal users.
+      rule {
+        source_labels = [${lit source}]
+        regex         = ${lit (userSliceRegex "([0-9]+)")}
+        target_label  = "service_name"
+        replacement   = "user-$1"
+      }
+      ${builtins.concatStringsSep "" (map userRule namedUsers)}
+      // PID 1
+      rule {
+        source_labels = [${lit source}]
+        regex         = `${prefix}/init\.scope`
+        target_label  = "service_name"
+        replacement   = "systemd"
+      }
+
+      // Fallback: no or unknown cgroup.
+      rule {
+        source_labels = ["service_name"]
+        regex         = ""
+        target_label  = "service_name"
+        replacement   = ${lit fallback}
+      }
+    '';
 }

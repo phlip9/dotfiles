@@ -4,7 +4,8 @@
 #   Alloy   -> nginx (HTTPS) -> Pyroscope
 #   vmagent -> nginx (HTTPS) -> VictoriaMetrics
 #
-# - Collection: non-root Alloy capabilities, symbolized frames, unit labels.
+# - Collection: non-root Alloy capabilities, symbolized frames, unit labels
+#   (incl. user slice vs a system unit named `user-<uid>`).
 # - Regressions: off-CPU probe lifetime, exited targets, and PID fan-out.
 # - Delivery: authenticated profile pushes, batching, and scrape metrics.
 #
@@ -23,6 +24,11 @@ let
   # see: nixos/mods/o11y/collector/profiling.nix
   collectIntervalS = 3;
   refreshIntervalMs = 500;
+
+  # Lingering fixed-uid user (`user-<name>`) + a system unit named after
+  # its uid, which must keep its own name.
+  userName = "o11yuser";
+  userUid = 1234;
   ingestPassword = "machine-test-password-0123456789";
 in
 {
@@ -134,6 +140,19 @@ in
         serviceConfig = workloadConfig;
       };
 
+      users.users.${userName} = {
+        isNormalUser = true;
+        uid = userUid;
+        linger = true;
+      };
+      systemd.services."user-${toString userUid}" = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = "${lib.getExe' pkgs.coreutils "sleep"} infinity";
+          DynamicUser = true;
+        };
+      };
+
       systemd.services.${exitedUnit}.serviceConfig = workloadConfig // {
         # Sample the exit workload quickly alongside the steady spinners.
         Nice = 0;
@@ -169,6 +188,7 @@ in
         dump_evidence,
         wait_fast,
         wait_for_http,
+        wait_for_value,
     )
     from testlib.o11y import (
         PYRO_URL,
@@ -728,6 +748,24 @@ in
             )
             exes = label_values("exe", KERNEL_SEL)
             assert exes == [], exes
+
+        with subtest("User slice -> user-<name>; unit `user-<uid>` kept"):
+            # Applied labels per PID, no samples needed.
+            def labeled(unit: str) -> str:
+                machine.wait_for_unit(unit, timeout=UP_TIMEOUT)
+                pid = int(machine.succeed(
+                    f"systemctl show {unit} -p MainPID --value",
+                    timeout=CMD_TIMEOUT,
+                ))
+                target = wait_for_value(
+                    lambda: applied_target(pid)[0], f"{unit} target"
+                )
+                return target["labels"]["service_name"]
+
+            # The user manager runs in user-<uid>.slice/user@<uid>.service.
+            uid = ${toString userUid}
+            assert labeled(f"user@{uid}.service") == "user-${userName}"
+            assert labeled(f"user-{uid}.service") == f"user-{uid}"
 
         with subtest("VictoriaMetrics CPU profile includes Go frames"):
             # The binary lacks .symtab, so symbolization needs .gopclntab.

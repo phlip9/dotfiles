@@ -23,7 +23,7 @@ let
 
   cfgPyroSrv = config.services.pyroscope.settings.server;
 
-  inherit (import ./lib.nix { inherit config; }) ingest;
+  inherit (import ./lib.nix { inherit config; }) ingest serviceNameRules;
 
   cfgRemote = cfgC.remote;
   isLocal = cfgRemote == null;
@@ -37,20 +37,6 @@ let
 
   # Alloy string/number literals follow JSON escaping.
   alloyLit = builtins.toJSON;
-
-  # Fixed-uid normal users, for naming user-<uid>.slice.
-  namedUsers = lib.filter (user: user.isNormalUser && user.uid != null) (
-    lib.attrValues config.users.users
-  );
-
-  # Anchored RE2 matching any slice (ex: workload.slice). Captures `<unit>` or
-  # `<template>@` to collapse template instances.
-  systemUnitRegex = lib.concatStrings [
-    "0::/"
-    "(?:[^/]+\\.slice/)+"
-    "([^/@]+@?)[^/]*"
-    "\\.service(?:/.*)?"
-  ];
 
   alloyConfig = ''
     // Whole-host eBPF profiling (nixos/mods/o11y/collector/alloy.nix).
@@ -76,44 +62,12 @@ let
     discovery.relabel "units" {
       targets = discovery.process.all.targets
 
-      // Unit or `<template>@` (collapses instances to bound cardinality).
-      // `user@<uid>.service` overridden below.
-      rule {
-        source_labels = ["__meta_process_cgroup_path"]
-        regex         = ${alloyLit systemUnitRegex}
-        target_label  = "service_name"
-      }
-
-      // User sessions + managers -> user-<uid> (overrides user@ above).
-      rule {
-        source_labels = ["__meta_process_cgroup_path"]
-        regex         = `0::/user\.slice/user-([0-9]+)\.slice(?:/.*)?`
-        target_label  = "service_name"
-        replacement   = "user-$1"
-      }
-    ${lib.concatMapStrings (user: ''
-      rule {
-        source_labels = ["service_name"]
-        regex         = ${alloyLit "user-${toString user.uid}"}
-        target_label  = "service_name"
-        replacement   = ${alloyLit "user-${user.name}"}
-      }
-    '') namedUsers}
-      // PID 1
-      rule {
-        source_labels = ["__meta_process_cgroup_path"]
-        regex         = `0::/init\.scope`
-        target_label  = "service_name"
-        replacement   = "systemd"
-      }
-
-      // Fallback (scopes, machine.slice); matches targets_only=false default.
-      rule {
-        source_labels = ["service_name"]
-        regex         = ""
-        target_label  = "service_name"
-        replacement   = "ebpf/unspecified"
-      }
+    ${serviceNameRules {
+      source = "__meta_process_cgroup_path";
+      prefix = "0::";
+      # Scopes, machine.slice; matches the targets_only=false default.
+      fallback = "ebpf/unspecified";
+    }}
 
       // Strip path, Nix `.foo-wrapped` wrapper, and ` (deleted)` suffix.
       rule {
