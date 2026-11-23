@@ -1,6 +1,7 @@
 # o11y server: Grafana (visualization + dashboards).
 #
-# - Grafana w/ VictoriaMetrics, Alertmanager, Pyroscope datasources
+# - Grafana w/ VictoriaMetrics, Alertmanager, Pyroscope, VictoriaLogs
+#   datasources
 # - Grafana Git Sync: dashboard sync w/ git repo
 # - nginx virtualHost for Grafana (if grafana.domain is set)
 #
@@ -53,6 +54,12 @@ let
   cfgPyroSrv = config.services.pyroscope.settings.server;
   pyroscopeAddr =
     "${cfgPyroSrv.http_listen_address}:" + toString cfgPyroSrv.http_listen_port;
+
+  cfgLogs = cfg.logs;
+  # Read-only query listener, never raw VictoriaLogs (see ./logs.nix). One
+  # binding for the datasource URL + proxy whitelist entry, so they can't
+  # drift apart.
+  vlQueryAddr = cfgLogs.queryListenAddress;
 
   gfCredsDir = "/run/credentials/grafana.service";
 
@@ -341,7 +348,10 @@ in
           ++ lib.optional cfgAlerting.enable amAddr
           # Needed by Profiles Drilldown, mcp-grafana, and profilecli
           # (`/api/datasources/proxy/uid/pyroscope/...`).
-          ++ lib.optional cfgProfiling.enable pyroscopeAddr;
+          ++ lib.optional cfgProfiling.enable pyroscopeAddr
+          # Needed by mcp-grafana and curl via Grafana
+          # (`/api/datasources/proxy/uid/victorialogs/select/logsql/...`).
+          ++ lib.optional cfgLogs.enable vlQueryAddr;
         };
 
         # Default `secret_key.v1` uses a public key from defaults.ini (not
@@ -403,6 +413,15 @@ in
             isDefault = false;
             editable = false;
             jsonData.minStep = "15s";
+          }
+          ++ lib.optional cfgLogs.enable {
+            name = "VictoriaLogs";
+            type = "victoriametrics-logs-datasource";
+            access = "proxy";
+            uid = "victorialogs";
+            url = "http://${vlQueryAddr}";
+            isDefault = false;
+            editable = false;
           };
         };
       };
@@ -422,6 +441,9 @@ in
         # Dropped from core in Grafana 13.2.
         ++ lib.optionals cfgProfiling.enable [
           phlipPkgsNixos.grafana-pyroscope-datasource
+        ]
+        ++ lib.optionals cfgLogs.enable [
+          victoriametrics-logs-datasource
         ];
     };
 
