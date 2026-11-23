@@ -598,6 +598,10 @@ in
       # see: nixos/mods/o11y/server/pyroscope.nix
       profiling.enable = true;
 
+      # VictoriaLogs, 90d retention (module default).
+      # see: nixos/mods/o11y/server/logs.nix
+      logs.enable = true;
+
       # Write-only metrics + profiles ingest for remote collectors, ex:
       # phlipdesk. One htpasswd line per host.
       # see: doc/o11y/RUNBOOKS.md > "Add a collector host"
