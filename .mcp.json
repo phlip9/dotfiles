@@ -4,8 +4,9 @@
       "command": "mcp-grafana",
       "args": [
         "--usage-stats=disabled",
-        "--enabled-tools=search,dashboard,folder,datasource,prometheus,pyroscope,navigation,user,provisioning",
-        "--instructions-append=Before using these tools, load the grafana-dashboard skill (.agents/skills/grafana-dashboard/SKILL.md): datasource, schema, and workflow. NEVER write (update_dashboard, create, delete) any dashboard but unmanaged scratch-* copies in folder uid \"scratch\": every save of a synced dashboard is a commit on master."
+        "--enabled-tools=search,dashboard,folder,datasource,prometheus,pyroscope,loki,navigation,user,provisioning",
+        "--max-loki-log-limit=500",
+        "--instructions-append=Before using these tools, load the grafana-dashboard skill (.agents/skills/grafana-dashboard/SKILL.md): datasource, schema, and workflow. NEVER write (update_dashboard, create, delete) any dashboard but unmanaged scratch-* copies in folder uid \"scratch\": every save of a synced dashboard is a commit on master. Logs: datasource uid \"victorialogs\" is VictoriaLogs, so the loki tools' logql param takes LogsQL (not LogQL); always pass explicit startRfc3339 and endRfc3339, and prefer range queries over instant."
       ],
       "env": {
         "GRAFANA_URL": "https://grafana.phlip9.com",
