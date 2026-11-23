@@ -142,9 +142,12 @@ def batch_requests(
     reqs: Sequence[tuple[str, str]],
     auth: tuple[str, str] | None = None,
     timeout: dt.timedelta = CMD_TIMEOUT,
+    data: str | None = None,
+    headers: Sequence[str] = (),
 ) -> list[str]:
     """Run `(url, method)` requests in one `curl -K -` call (reuses HTTP/2 TLS).
 
+    `data` (raw body) and `headers` (`"Name: value"`) apply to every request.
     Returns one HTTP status code string per request. Uses `execute` (not
     `succeed`) so large curl configs aren't echoed twice into test logs.
     """
@@ -162,6 +165,9 @@ def batch_requests(
         ]
         if creds is not None:
             lines.append(f"user = {json.dumps(creds)}")
+        if data is not None:
+            lines.append(f"data-binary = {json.dumps(data)}")
+        lines.extend(f"header = {json.dumps(header)}" for header in headers)
         stanzas.append("\n".join(lines))
     cfg = "\nnext\n".join(stanzas) + "\n"
     rc, out = node.execute(
