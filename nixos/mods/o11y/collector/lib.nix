@@ -1,5 +1,6 @@
-# Shared o11y collector helpers: scrape targets, remote ingest URLs, and the
-# one cgroup -> `service_name` naming policy for all Alloy pipelines.
+# Shared o11y collector helpers: scrape targets, remote ingest + log push
+# URLs, and the one cgroup -> `service_name` naming policy for all Alloy
+# pipelines.
 { config }:
 
 rec {
@@ -29,6 +30,28 @@ rec {
     # Interpolated unescaped into VM's `extra_label=instance=<user>` query;
     # restrict to URL-safe hostname chars (superset of `networking.hostName`).
     usernameRegex = "^[A-Za-z0-9_-]+$";
+  };
+
+  # VictoriaLogs Loki push endpoint + its fixed query. Local collectors push
+  # here directly (./logs.nix); the remote ingest location must proxy to the
+  # same path + query w/ the authenticated host.
+  logsPush = {
+    path = "/insert/loki/api/v1/push";
+
+    # `host`: pinned `host_name` (`ingest.usernameRegex` chars or an nginx
+    # var, interpolated unescaped). Extra fields override same-named client
+    # fields. Explicit `_stream_fields` turns every other label (`level`)
+    # into a plain field. `_msg_field` renames the JSON line's MESSAGE key.
+    # `job` is the source's mandatory routing label: drop it.
+    # see: <VictoriaLogs>/app/vlinsert/insertutil/common_params.go
+    query =
+      host:
+      builtins.concatStringsSep "&" [
+        "_stream_fields=host_name,service_name"
+        "extra_fields=host_name=${host}"
+        "_msg_field=MESSAGE"
+        "ignore_fields=job"
+      ];
   };
 
   # Alloy relabel `rule` blocks: cgroup v2 path -> `service_name`. ONE rule

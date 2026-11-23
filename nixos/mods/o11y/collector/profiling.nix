@@ -39,7 +39,7 @@ let
   alloyLit = builtins.toJSON;
 
   alloyConfig = ''
-    // Whole-host eBPF profiling (nixos/mods/o11y/collector/alloy.nix).
+    // Whole-host eBPF profiling (nixos/mods/o11y/collector/profiling.nix).
     // process -> relabel -> pyroscope.ebpf -> pyroscope.write
 
     // Userspace processes (full /proc scan; skips exe-less kernel threads).
@@ -273,6 +273,7 @@ in
       # Also breaks w/ ProtectKernelLogs (drops CAP_SYSLOG), ProcSubset=pid
       # (hides kallsyms), PrivateUsers (userns-scoped caps);
       # ProtectProc=invisible is a no-op w/ CAP_SYS_PTRACE.
+      ProtectKernelLogs = false;
       ProtectKernelTunables = false;
       RestrictAddressFamilies = [
         # kobject uevents for module (un)load (else WARN + stale module syms).

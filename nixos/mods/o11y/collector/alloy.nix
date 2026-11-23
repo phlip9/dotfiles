@@ -3,13 +3,14 @@
 #
 #   ./profiling.nix (eBPF profiler) --+
 #                                     +--> one Alloy process --push--> sinks
-#   (future pipelines) ---------------+    (local or `collector.remote`)
+#   ./logs.nix (journal shipper) -----+
 #
 # Pipelines contribute config fragments (`collector.alloy.pipelines`) plus
 # their own unit deltas (caps, sandbox exceptions). This file owns what they
 # share: package, config assembly + build-time validation, static `alloy`
 # user, memory caps, baseline hardening, remote credential, and the `alloy`
-# self-metrics scrape job. Alloy runs iff some pipeline is enabled.
+# self-metrics scrape job (incl. `pyroscope_*` / `loki_*` pipeline metrics).
+# Alloy runs iff some pipeline is enabled; each works alone.
 #
 # see: doc/o11y/README.md
 {
@@ -32,7 +33,7 @@ let
 
   # Explicit list, not `pipelines != { }`: fragments read `users.users`,
   # which this module defines (infinite recursion).
-  anyPipeline = cfgC.profiling.enable;
+  anyPipeline = cfgC.profiling.enable || cfgC.logs.enable;
 
   passwordCredential = "o11y-remote-password";
   passwordPath = alloyLit "/${passwordCredential}";
@@ -109,7 +110,8 @@ in
       source = alloyConfigFile;
     };
 
-    # Static user instead of DynamicUser for stable symb-cache ownership.
+    # Static user instead of DynamicUser: stable ownership of the symb-cache
+    # + journal cursor (state dir).
     users.users.alloy = {
       isSystemUser = true;
       group = "alloy";
@@ -131,7 +133,7 @@ in
         DynamicUser = lib.mkForce false;
         User = "alloy";
         Group = "alloy";
-        # Drop module's systemd-journal group (Loki unused).
+        # Drop module's systemd-journal group; ./logs.nix re-adds it.
         SupplementaryGroups = lib.mkForce [ ];
 
         # No caps unless a pipeline needs them (./profiling.nix).
@@ -161,6 +163,7 @@ in
         ProtectControlGroups = true;
         ProtectHome = true;
         ProtectHostname = true;
+        ProtectKernelLogs = lib.mkDefault true;
         ProtectKernelModules = true;
         ProtectKernelTunables = lib.mkDefault true;
         ProtectSystem = "strict";

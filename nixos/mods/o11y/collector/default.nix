@@ -1,5 +1,6 @@
-# o11y collector: host exporters, vmagent scraper, Alloy profiler.
-# Pushes to local server (loopback) or `remote` (HTTPS + basic auth).
+# o11y collector: host exporters, vmagent scraper, Alloy profiler + logs.
+# Pushes to local server (loopback) or `remote` (HTTPS + basic auth); logs
+# push to the local server only for now.
 # See: doc/o11y/README.md
 {
   config,
@@ -47,6 +48,7 @@ in
     ./nixos-exporter.nix
     ./alloy.nix
     ./profiling.nix
+    ./logs.nix
   ];
 
   options.services.phlip9-o11y.collector = {

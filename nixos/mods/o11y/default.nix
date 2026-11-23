@@ -9,13 +9,14 @@
 #   - Pyroscope (profile storage): ./server/pyroscope.nix
 #   - VictoriaLogs (log storage) + read-only query listener: ./server/logs.nix
 #   - nginx ingest endpoints for remote collectors: ./server/ingest.nix
-# - `collector` (./collector): this host's metrics + profiles, pushed to
+# - `collector` (./collector): this host's metrics, profiles, logs, pushed to
 #   this host's server or `collector.remote`
 #   - prometheus-{node,nginx,postgres}-exporter: ./collector/default.nix
 #   - vmagent: scrapes `collector.scrapeConfigs`: ./collector/default.nix
 #   - nixos-exporter: ./collector/nixos-exporter.nix
 #   - Alloy (shared unit): ./collector/alloy.nix
 #     - eBPF profiler pipeline: ./collector/profiling.nix
+#     - journal shipper pipeline: ./collector/logs.nix
 #
 # All services listen on localhost only. Only nginx is public-facing.
 #
