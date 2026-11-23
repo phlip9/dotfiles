@@ -613,13 +613,16 @@ in
       };
     };
 
-    # this host's exporters + scrape jobs + Alloy eBPF profiler
+    # this host's exporters + scrape jobs + Alloy eBPF profiler + journal
     collector = {
       enable = true;
       # Alloy eBPF, whole host: on-CPU at 49 Hz, off-CPU at 0.02 (module
       # defaults).
       # see: nixos/mods/o11y/collector/profiling.nix
       profiling.enable = true;
+      # Alloy journal -> local VictoriaLogs, 12h catch-up (module default).
+      # see: nixos/mods/o11y/collector/logs.nix
+      logs.enable = true;
     };
   };
   # node-exporter collectors w/o data on sauna, else each reports
