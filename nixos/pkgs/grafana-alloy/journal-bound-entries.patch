@@ -1,0 +1,417 @@
+diff -ruN a/docs/sources/reference/components/loki/loki.source.journal.md b/docs/sources/reference/components/loki/loki.source.journal.md
+--- a/docs/sources/reference/components/loki/loki.source.journal.md
++++ b/docs/sources/reference/components/loki/loki.source.journal.md
+@@ -55,6 +55,8 @@
+ | `labels`         | `map(string)`        | The labels to apply to every log coming out of the journal.                          | `{}`    | no       |
+ | `matches`        | `string`             | Journal field matches to filter entries using systemd journal match syntax.          | `""`    | no       |
+ | `max_age`        | `duration`           | The oldest relative time from process start that {{< param "PRODUCT_NAME" >}} reads. | `"7h"`  | no       |
++| `max_entry_size` | `string`             | Maximum size of a journal entry's fields. Larger entries are dropped.                | `"0"`   | no       |
++| `max_field_size` | `string`             | Maximum size of a journal field value. Larger values are truncated.                  | `"0"`   | no       |
+ | `path`           | `string`             | Path to a directory to read entries from.                                            | `""`    | no       |
+ | `relabel_rules`  | `RelabelRules`       | Relabeling rules to apply on log entries.                                            | `{}`    | no       |
+ 
+@@ -65,6 +67,14 @@
+ When the `format_as_json` argument is true, log messages pass through as JSON with all of the original fields from the journal entry.
+ Otherwise, {{< param "PRODUCT_NAME" >}} takes the log message from the content of the `MESSAGE` field from the journal entry.
+ 
++The `max_field_size` and `max_entry_size` arguments cap the bytes {{< param "PRODUCT_NAME" >}} copies from one journal entry, for example, when a process logs a multi-megabyte field.
++They take byte sizes such as `"256KiB"` or `"1MiB"`. A value of `"0"`, the default, disables the limit.
++{{< param "PRODUCT_NAME" >}} truncates a field value longer than `max_field_size` bytes and forwards the entry.
++The truncation can split a multi-byte character.
++{{< param "PRODUCT_NAME" >}} counts each field as `NAME=value`, after truncation, and drops an entry once this sum exceeds `max_entry_size` bytes, without copying the field that crosses the limit.
++Dropped entries are counted in a metric and logged at debug level only.
++libsystemd still decompresses a compressed field in full before {{< param "PRODUCT_NAME" >}} reads it, so these arguments don't bound that memory.
++
+ When the `path` argument is empty, {{< param "PRODUCT_NAME" >}} uses `/var/log/journal` and `/run/log/journal` for discovering journal entries.
+ 
+ The `relabel_rules` argument can make use of the `rules` export value from a [`loki.relabel`][loki.relabel] component to apply one or more relabeling rules to log entries before they're forwarded to the list of receivers in `forward_to`.
+@@ -159,6 +169,9 @@
+ 
+ * `loki_source_journal_target_parsing_errors_total` (counter): Total number of parsing errors while reading journal messages.
+ * `loki_source_journal_target_lines_total` (counter): Total number of successful journal lines read.
++* `loki_source_journal_target_truncated_entries_total` (counter): Total number of journal entries read with a field value truncated to `max_field_size`.
++
++Entries dropped for exceeding `max_entry_size` count in `loki_source_journal_target_parsing_errors_total` with `error="entry_too_large"`.
+ 
+ ## Example
+ 
+diff -ruN a/internal/component/loki/source/journal/internal/sdjournal/sdjournal.go b/internal/component/loki/source/journal/internal/sdjournal/sdjournal.go
+--- a/internal/component/loki/source/journal/internal/sdjournal/sdjournal.go
++++ b/internal/component/loki/source/journal/internal/sdjournal/sdjournal.go
+@@ -136,10 +136,10 @@
+ import "C"
+ 
+ import (
++	"bytes"
+ 	"context"
+ 	"errors"
+ 	"fmt"
+-	"strings"
+ 	"sync"
+ 	"syscall"
+ 	"time"
+@@ -316,6 +316,7 @@
+ 	journal *C.sd_journal
+ 
+ 	fields []Field
++	bounds fieldBounds
+ }
+ 
+ type Options struct {
+@@ -323,6 +324,14 @@
+ 	Cursor  string
+ 	MaxAge  time.Duration
+ 	Matches []string
++
++	// MaxFieldSize truncates longer field values to this many bytes, see
++	// Field.Truncated. <= 0: no limit.
++	MaxFieldSize int
++	// MaxEntrySize makes Next skip an entry whose field names + values
++	// (after truncation) exceed this many bytes, see ErrEntryTooLarge.
++	// <= 0: no limit.
++	MaxEntrySize int
+ }
+ 
+ // New loads libsystemd, opens the journal (the local journal, or the directory
+@@ -348,7 +357,11 @@
+ 		}
+ 	}
+ 
+-	j := &Journal{lib: l, journal: journal}
++	j := &Journal{
++		lib:     l,
++		journal: journal,
++		bounds:  fieldBounds{maxValue: opts.MaxFieldSize, maxEntry: opts.MaxEntrySize},
++	}
+ 
+ 	// Matches must be added before positioning so seeks only land on matching
+ 	// entries.
+@@ -370,10 +383,43 @@
+ type Field struct {
+ 	Name  string
+ 	Value string
++	// Truncated is set if Value was cut to Options.MaxFieldSize.
++	Truncated bool
+ }
+ 
+ var ErrNoData = errors.New("no data")
+ 
++// ErrEntryTooLarge is returned by Next, together w/ the entry's cursor, if
++// the entry exceeds Options.MaxEntrySize.
++var ErrEntryTooLarge = errors.New("journal entry exceeds max entry size")
++
++// fieldBounds copies an entry's "NAME=value" fields while bounding the bytes
++// copied per value and per entry.
++type fieldBounds struct {
++	maxValue, maxEntry int
++	// size of the fields copied so far for the current entry.
++	size int
++}
++
++// copyField copies kv, which may point into libsystemd memory, to a Field.
++// Only the bytes kept are read and copied.
++func (b *fieldBounds) copyField(kv []byte) (Field, error) {
++	i := bytes.IndexByte(kv, '=')
++	if i < 0 {
++		return Field{}, errors.New("failed to parse field")
++	}
++	value := kv[i+1:]
++	truncated := b.maxValue > 0 && len(value) > b.maxValue
++	if truncated {
++		value = value[:b.maxValue]
++	}
++	b.size += i + 1 + len(value)
++	if b.maxEntry > 0 && b.size > b.maxEntry {
++		return Field{}, ErrEntryTooLarge
++	}
++	return Field{Name: string(kv[:i]), Value: string(value), Truncated: truncated}, nil
++}
++
+ // Next returns a slice with fields from the next entry in the journal and the cursor associated with that entry.
+ // The returned slice is borrowed and invalidated after the next call to Next.
+ // If there are no more entries ErrNoData is returned.
+@@ -397,6 +443,7 @@
+ 	cursor := C.GoString(c)
+ 
+ 	j.fields = j.fields[:0]
++	j.bounds.size = 0
+ 	C.j_restart_data(j.lib.restartData, j.journal)
+ 	var (
+ 		data   unsafe.Pointer
+@@ -412,12 +459,16 @@
+ 			return j.fields, cursor, nil
+ 		}
+ 
+-		kv := C.GoStringN((*C.char)(data), C.int(length))
+-		if i := strings.Index(kv, "="); i >= 0 {
+-			j.fields = append(j.fields, Field{Name: kv[:i], Value: kv[i+1:]})
+-		} else {
+-			return nil, "", errors.New("failed to parse field")
++		// Safe: a read-only view, valid until the next enumerate call
++		kv := unsafe.Slice((*byte)(data), int(length)) // #nosec G103 nosemgrep: go.lang.security.audit.unsafe.use-of-unsafe-block
++		f, err := j.bounds.copyField(kv)
++		if errors.Is(err, ErrEntryTooLarge) {
++			return nil, cursor, err
++		}
++		if err != nil {
++			return nil, "", err
+ 		}
++		j.fields = append(j.fields, f)
+ 	}
+ }
+ 
+diff -ruN a/internal/component/loki/source/journal/internal/sdjournal/sdjournal_test.go b/internal/component/loki/source/journal/internal/sdjournal/sdjournal_test.go
+--- a/internal/component/loki/source/journal/internal/sdjournal/sdjournal_test.go
++++ b/internal/component/loki/source/journal/internal/sdjournal/sdjournal_test.go
+@@ -0,0 +1,43 @@
++//go:build linux && cgo && promtail_journal_enabled
++
++package sdjournal
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestFieldBounds(t *testing.T) {
++	t.Run("no limits", func(t *testing.T) {
++		var b fieldBounds
++		f, err := b.copyField([]byte("MESSAGE=a=b"))
++		require.NoError(t, err)
++		require.Equal(t, Field{Name: "MESSAGE", Value: "a=b"}, f)
++
++		_, err = b.copyField([]byte("MESSAGE"))
++		require.EqualError(t, err, "failed to parse field")
++	})
++
++	t.Run("truncates values, drops large entries", func(t *testing.T) {
++		b := fieldBounds{maxValue: 4, maxEntry: 16}
++
++		// At the limit: kept whole.
++		f, err := b.copyField([]byte("A=1234"))
++		require.NoError(t, err)
++		require.Equal(t, Field{Name: "A", Value: "1234"}, f)
++
++		// Over: cut, entry size counts the kept bytes only.
++		f, err = b.copyField([]byte("B=123456789"))
++		require.NoError(t, err)
++		require.Equal(t, Field{Name: "B", Value: "1234", Truncated: true}, f)
++		require.Equal(t, 12, b.size)
++
++		f, err = b.copyField([]byte("C=12"))
++		require.NoError(t, err)
++		require.Equal(t, Field{Name: "C", Value: "12"}, f)
++
++		_, err = b.copyField([]byte("D="))
++		require.ErrorIs(t, err, ErrEntryTooLarge)
++	})
++}
+diff -ruN a/internal/component/loki/source/journal/journal.go b/internal/component/loki/source/journal/journal.go
+--- a/internal/component/loki/source/journal/journal.go
++++ b/internal/component/loki/source/journal/journal.go
+@@ -165,6 +165,9 @@
+ 		rcs:     alloy_relabel.ComponentToPromRelabelConfigs(c.args.RelabelRules),
+ 		labels:  c.args.Labels,
+ 		asJSON:  c.args.FormatAsJson,
++
++		maxFieldSize: int(c.args.MaxFieldSize),
++		maxEntrySize: int(c.args.MaxEntrySize),
+ 	})
+ 
+ 	if err != nil {
+diff -ruN a/internal/component/loki/source/journal/metrics.go b/internal/component/loki/source/journal/metrics.go
+--- a/internal/component/loki/source/journal/metrics.go
++++ b/internal/component/loki/source/journal/metrics.go
+@@ -9,16 +9,18 @@
+ )
+ 
+ const (
+-	noMessageError   = "no_message"
+-	emptyLabelsError = "empty_labels"
++	noMessageError     = "no_message"
++	emptyLabelsError   = "empty_labels"
++	entryTooLargeError = "entry_too_large"
+ )
+ 
+ // metrics holds a set of journal target metrics.
+ type metrics struct {
+ 	reg prometheus.Registerer
+ 
+-	journalErrors *prometheus.CounterVec
+-	journalLines  prometheus.Counter
++	journalErrors    *prometheus.CounterVec
++	journalLines     prometheus.Counter
++	journalTruncated prometheus.Counter
+ }
+ 
+ // newMetrics creates a new set of journal target metrics. If reg is non-nil, the
+@@ -35,10 +37,15 @@
+ 		Name: "loki_source_journal_target_lines_total",
+ 		Help: "Total number of successful journal lines read",
+ 	})
++	m.journalTruncated = prometheus.NewCounter(prometheus.CounterOpts{
++		Name: "loki_source_journal_target_truncated_entries_total",
++		Help: "Total number of journal entries read with a field value truncated to max_field_size",
++	})
+ 
+ 	if reg != nil {
+ 		m.journalErrors = util.MustRegisterOrGet(reg, m.journalErrors).(*prometheus.CounterVec)
+ 		m.journalLines = util.MustRegisterOrGet(reg, m.journalLines).(prometheus.Counter)
++		m.journalTruncated = util.MustRegisterOrGet(reg, m.journalTruncated).(prometheus.Counter)
+ 	}
+ 
+ 	return &m
+diff -ruN a/internal/component/loki/source/journal/tailer.go b/internal/component/loki/source/journal/tailer.go
+--- a/internal/component/loki/source/journal/tailer.go
++++ b/internal/component/loki/source/journal/tailer.go
+@@ -7,6 +7,7 @@
+ 	"errors"
+ 	"log/slog"
+ 	"maps"
++	"slices"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -36,6 +37,9 @@
+ 	rcs     []*relabel.Config
+ 	labels  map[string]string
+ 	asJSON  bool
++
++	maxFieldSize int
++	maxEntrySize int
+ }
+ 
+ func newTailer(opts tailerOptions) (*tailer, error) {
+@@ -47,6 +51,9 @@
+ 		Cursor:  cursor,
+ 		MaxAge:  opts.maxAge,
+ 		Matches: strings.Fields(opts.matches),
++
++		MaxFieldSize: opts.maxFieldSize,
++		MaxEntrySize: opts.maxEntrySize,
+ 	})
+ 	if err != nil {
+ 		return nil, err
+@@ -129,6 +136,15 @@
+ 				continue
+ 			}
+ 
++			// Skip it for good: re-reading can't make it smaller. Not logged
++			// above debug: a log line would be another journal entry.
++			if errors.Is(err, sdjournal.ErrEntryTooLarge) {
++				t.logger.Debug("dropping journal entry over max_entry_size", "cursor", cursor)
++				t.metrics.journalErrors.WithLabelValues(entryTooLargeError).Inc()
++				t.pos.PutString(t.key, "", cursor)
++				continue
++			}
++
+ 			if err != nil {
+ 				t.logger.Error("failed to read journal entry", "err", err)
+ 				select {
+@@ -139,6 +155,11 @@
+ 				}
+ 			}
+ 
++			if slices.ContainsFunc(fields, func(f sdjournal.Field) bool { return f.Truncated }) {
++				t.logger.Debug("truncated journal field(s) to max_field_size", "cursor", cursor)
++				t.metrics.journalTruncated.Inc()
++			}
++
+ 			t.br.Reset(t.labels)
+ 
+ 			var line string
+diff -ruN a/internal/component/loki/source/journal/tailer_test.go b/internal/component/loki/source/journal/tailer_test.go
+--- a/internal/component/loki/source/journal/tailer_test.go
++++ b/internal/component/loki/source/journal/tailer_test.go
+@@ -71,6 +71,9 @@
+ 	# TYPE loki_source_journal_target_parsing_errors_total counter
+ 	loki_source_journal_target_parsing_errors_total{error="empty_labels"} 10
+ 	loki_source_journal_target_parsing_errors_total{error="no_message"} 10
++	# HELP loki_source_journal_target_truncated_entries_total Total number of journal entries read with a field value truncated to max_field_size
++	# TYPE loki_source_journal_target_truncated_entries_total counter
++	loki_source_journal_target_truncated_entries_total 0
+ 	`
+ 			require.NoError(c, testutil.GatherAndCompare(registry, strings.NewReader(expectedMetrics)))
+ 			require.Len(c, handler.Received(), 0)
+diff -ruN a/internal/component/loki/source/journal/types.go b/internal/component/loki/source/journal/types.go
+--- a/internal/component/loki/source/journal/types.go
++++ b/internal/component/loki/source/journal/types.go
+@@ -1,8 +1,12 @@
+ package journal
+ 
+ import (
++	"fmt"
++	"math"
+ 	"time"
+ 
++	"github.com/alecthomas/units"
++
+ 	"github.com/grafana/alloy/internal/component/common/loki"
+ 	alloy_relabel "github.com/grafana/alloy/internal/component/common/relabel"
+ )
+@@ -17,6 +21,10 @@
+ 	ForwardTo      []loki.LogsReceiver `alloy:"forward_to,attr"`
+ 	Labels         map[string]string   `alloy:"labels,attr,optional"`
+ 	LegacyPosition *LegacyPosition     `alloy:"legacy_position,block,optional"`
++	// Cap the bytes copied per field value and per entry, see
++	// sdjournal.Options. 0: no limit.
++	MaxFieldSize units.Base2Bytes `alloy:"max_field_size,attr,optional"`
++	MaxEntrySize units.Base2Bytes `alloy:"max_entry_size,attr,optional"`
+ }
+ 
+ type LegacyPosition struct {
+@@ -36,3 +44,16 @@
+ func (r *Arguments) SetToDefault() {
+ 	*r = defaultArgs()
+ }
++
++// Validate implements syntax.Validator.
++func (r *Arguments) Validate() error {
++	for _, size := range []struct {
++		name  string
++		value units.Base2Bytes
++	}{{"max_field_size", r.MaxFieldSize}, {"max_entry_size", r.MaxEntrySize}} {
++		if size.value < 0 || int64(size.value) > math.MaxInt {
++			return fmt.Errorf("%s must be between 0 and %d bytes, got %d", size.name, math.MaxInt, int64(size.value))
++		}
++	}
++	return nil
++}
+diff -ruN a/internal/component/loki/source/journal/types_test.go b/internal/component/loki/source/journal/types_test.go
+--- a/internal/component/loki/source/journal/types_test.go
++++ b/internal/component/loki/source/journal/types_test.go
+@@ -0,0 +1,33 @@
++package journal
++
++import (
++	"testing"
++
++	"github.com/alecthomas/units"
++	"github.com/stretchr/testify/require"
++)
++
++func TestArgumentsValidate(t *testing.T) {
++	for _, tc := range []struct {
++		size  string
++		valid bool
++	}{
++		{"0", true},
++		{"256KiB", true},
++		{"1MiB", true},
++		{"-1KiB", false},
++		// Overflows int64 in the float-based parser.
++		{"8EiB", false},
++	} {
++		var size units.Base2Bytes
++		require.NoError(t, size.UnmarshalText([]byte(tc.size)), tc.size)
++		for _, args := range []Arguments{{MaxFieldSize: size}, {MaxEntrySize: size}} {
++			err := args.Validate()
++			if tc.valid {
++				require.NoError(t, err, tc.size)
++			} else {
++				require.Error(t, err, tc.size)
++			}
++		}
++	}
++}

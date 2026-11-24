@@ -4,8 +4,10 @@
 # rejects Go 1.27 pclntabs. Drop the pin once nixpkgs ships a compatible build.
 #
 # The profiling patches preserve labels across process exits, bound profile
-# size, and batch pushes to Pyroscope.
+# size, and batch pushes to Pyroscope. The journal patch caps Go field
+# copies per journal entry.
 # see: nixos/mods/o11y/collector/profiling.nix
+# see: nixos/mods/o11y/collector/logs.nix
 {
   fetchFromGitHub,
   fetchNpmDeps,
@@ -41,11 +43,14 @@
       };
     };
 
-    # Apply profiling patches before nixpkgs' custom phase, which ignores
-    # the standard patches attribute.
+    # Apply patches before nixpkgs' custom phase, which ignores the standard
+    # patches attribute.
     # see: nixos/tests/o11y-profiling-ebpf.nix
+    # see: nixos/tests/o11y-logs-collector.nix
     # The package builds from collector/. Run patch unit tests separately w/
-    # `go test ./internal/component/pyroscope/ebpf/...`.
+    # `go test ./internal/component/pyroscope/ebpf/...` and `go test -tags
+    # promtail_journal_enabled ./internal/component/loki/source/journal/...`
+    # (needs libsystemd headers in CGO_CFLAGS).
     patchPhase =
       let
         patchFiles = [
@@ -80,6 +85,15 @@
           # Opt-in hooks let VM tests order manual flushes around discovery
           # updates and pending samples.
           ./ebpf-test-hooks.patch
+
+          # Add max_field_size (truncate) + max_entry_size (drop, counted
+          # as `NAME=value` after the cut) to loki.source.journal, capping
+          # its Go field copies. Upstream copies + JSON-encodes every field
+          # whole (journald allows 32 MiB entries, 770 MiB from root), so one
+          # huge entry could OOM the shared Alloy unit and crash-loop on its
+          # unadvanced cursor. Not capped: libsystemd still decompresses a
+          # compressed field whole into a buffer it keeps per open file.
+          ./journal-bound-entries.patch
         ];
       in
       lib.concatMapStrings (patch: "patch -p1 < ${patch}\n") patchFiles
