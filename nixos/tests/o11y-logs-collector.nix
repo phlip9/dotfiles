@@ -7,8 +7,10 @@
 # - Shape: real system, template, PID 1, and per-user-file entries arrive w/
 #   `host_name`, normalized `service_name`, `level`, every journal field,
 #   exact `_time`; streams are exactly {host_name, service_name}.
-# - Edge cases: JSON, empty, missing, multi-line, and > 64 KiB values; a
-#   30 MiB entry is dropped + counted while later entries keep flowing;
+# - Edge cases: JSON, empty, missing, multi-line, and 256 KiB values; a
+#   30 MiB field is truncated (peak RSS logged), an entry over 1 MiB
+#   of fields and an over-1 MiB JSON line are dropped, all counted, while
+#   later entries keep flowing;
 #   `level` ignores sender PRIORITY_KEYWORD + invalid PRIORITY values; a
 #   system unit named `user-<uid>` isn't renamed.
 # - Delivery: clean restart resumes from the cursor (no loss, no dups); a
@@ -132,6 +134,11 @@
     # Alloy's oversized-line drop counter (`loki.process` in logs.nix).
     DROPPED = "loki_process_dropped_lines_total"
     TOO_LONG = 'reason="too_long"'
+    # Read bounds (patched `loki.source.journal`, logs.nix).
+    MAX_FIELD = 256 * 1024
+    TRUNCATED = "loki_source_journal_target_truncated_entries_total"
+    SKIPPED = "loki_source_journal_target_parsing_errors_total"
+    TOO_LARGE = 'error="entry_too_large"'
     POSITIONS = (
         "/var/lib/alloy/data-alloy/loki.source.journal.host/positions.yml"
     )
@@ -229,18 +236,16 @@
     # --- Alloy --- #
 
     # Sum of an Alloy self-metric (quiet `execute`: used in polls).
-    # `match` filters sample lines. The metric must exist unless
-    # `optional` (metric_sum returns 0 for missing samples).
-    def alloy_metric(
-        name: str, match: str = "", optional: bool = False
-    ) -> float:
+    # `match` filters sample lines. The metric must exist (metric_sum
+    # returns 0 for missing samples).
+    def alloy_metric(name: str, match: str = "") -> float:
         rc, out = machine.execute(
             f"{CURL} -f {ALLOY_URL}/metrics", timeout=CMD_TIMEOUT
         )
         assert rc == 0, (rc, out)
         lines = out.splitlines()
         prefixes = (name + "{", name + " ")
-        assert optional or any(
+        assert any(
             line.startswith(prefixes) and match in line for line in lines
         ), (name, match)
         return metric_sum(lines, name, match)
@@ -489,9 +494,15 @@
         with subtest("edge cases: JSON, empty, missing, multi-line, large"):
             json_msg = '{"o11y_json_key":"v","nested":{"k":1}}'
             multi_msg = "o11ylogsmulti one\nline two\n\tline three"
-            big = 100_000
-            # Over the 1 MiB line limit, under journald's 32 MiB.
+            # Over the field limit, under journald's 32 MiB. Compressible:
+            # libsystemd decompresses it whole, Alloy copies 256 KiB.
             huge = 30 * 1024 * 1024
+            # 5 truncated fields: > 1 MiB of fields.
+            wide = {f"O11Y_W{i}": {"repeat": "w", "count": 300_000}
+                    for i in range(5)}
+            # Under the field limit, but `\u0001` escapes make the JSON
+            # line > 1 MiB.
+            escaped = 200_000
             hwm_kib = int(proc_status("alloy")["VmHWM"].split()[0])
             emit_system("o11y-emit-edge", [
                 {"MESSAGE": json_msg, "O11Y_MARK": "edge-json"},
@@ -500,17 +511,23 @@
                 {"MESSAGE": multi_msg, "O11Y_MARK": "edge-multi"},
                 {
                     "MESSAGE": "o11ylogsbigfield",
-                    "O11Y_BIG": {"repeat": "x", "count": big},
+                    "O11Y_BIG": {"repeat": "x", "count": MAX_FIELD},
                     "O11Y_MARK": "edge-bigfield",
                 },
                 {
-                    "MESSAGE": {"repeat": "y", "count": big},
+                    "MESSAGE": {"repeat": "y", "count": MAX_FIELD},
                     "O11Y_MARK": "edge-bigmsg",
                 },
                 {
                     "MESSAGE": "o11ylogshuge",
                     "O11Y_HUGE": {"repeat": "z", "count": huge},
                     "O11Y_MARK": "edge-huge",
+                },
+                {"MESSAGE": "o11ylogswide", "O11Y_MARK": "edge-wide", **wide},
+                {
+                    "MESSAGE": "o11ylogsescaped",
+                    "O11Y_ESC": {"repeat": "\u0001", "count": escaped},
+                    "O11Y_MARK": "edge-escaped",
                 },
                 {"MESSAGE": "o11ylogsedgeafter", "O11Y_MARK": "edge-after"},
             ])
@@ -533,26 +550,36 @@
                 assert "MESSAGE" not in row and "level" not in row, row
                 assert row["_stream"] == stream("o11y-emit-edge"), row
 
-            # > 64 KiB values arrive whole (no sd-journal data threshold
-            # truncation, under VL's 2 MiB row limit).
+            # Values at the field limit arrive whole (> 64 KiB: no
+            # sd-journal data threshold truncation).
             for case, field, char in (
                 ("edge-bigfield", "O11Y_BIG", "x"),
                 ("edge-bigmsg", "_msg", "y"),
             ):
                 (row,) = vl_query(mark(case))
-                assert row[field] == char * big, (case, len(row[field]))
+                assert row[field] == char * MAX_FIELD, (case, len(row[field]))
 
-            # The huge entry: in the journal, dropped + counted by Alloy.
-            (entry,) = journal(
-                "O11Y_MARK=edge-huge", "--output-fields=O11Y_MARK"
-            )
-            assert vl_query(mark("edge-huge")) == []
+            # The huge field: cut to the limit, entry shipped + counted.
+            (row,) = vl_query(mark("edge-huge"))
+            assert row["O11Y_HUGE"] == "z" * MAX_FIELD, len(row["O11Y_HUGE"])
+            assert row["_msg"] == "o11ylogshuge", row["_msg"]
+            # The wide entry: dropped while reading (not counted as cut).
+            assert alloy_metric(TRUNCATED) == 1
+            assert alloy_metric(SKIPPED, TOO_LARGE) == 1
+            # The escaped entry: read whole, its JSON line dropped.
             assert alloy_metric(DROPPED, TOO_LONG) == 1
+            for case in ("edge-wide", "edge-escaped"):
+                sent = journal(f"O11Y_MARK={case}", "--output-fields=O11Y_MARK")
+                assert len(sent) == 1, (case, sent)
+                assert vl_query(mark(case)) == [], case
 
+            # Diagnostic only (lifetime peaks are noisy): unpatched, the
+            # 30 MiB field added ~216 MB of peak RSS (~7x).
             status = proc_status("alloy")
+            hwm_delta = int(status["VmHWM"].split()[0]) - hwm_kib
             print(
                 f"alloy RSS {status['VmRSS']}, peak {status['VmHWM']} "
-                f"(peak before the 30 MiB entry: {hwm_kib} kB)"
+                f"(+{hwm_delta} kB over the peak before the edge entries)"
             )
 
         # --- delivery --- #
@@ -568,9 +595,11 @@
             wait_rows(mark("r2"))
             emit_system("o11y-emit-r3", [{"MESSAGE": "r3", "O11Y_MARK": "r3"}])
             wait_rows(mark("r3"))
-            # r3 arrived after any replay: r1 + r2 exactly once.
+            # r3 arrived after any replay: r1 + r2 exactly once, and the
+            # truncated huge entry wasn't re-read.
             assert len(vl_query(mark("r1"))) == 1
             assert len(vl_query(mark("r2"))) == 1
+            assert len(vl_query(mark("edge-huge"))) == 1
 
         with subtest("VictoriaLogs outage w/ Alloy up: retry, then catch up"):
             wait_for_http(machine, f"{ALLOY_URL}/-/ready")
@@ -601,19 +630,18 @@
             # Exercised only if Alloy read the marker but hadn't sent it yet
             # when the stop began. Readers see new journal entries up to
             # 250ms late (journald's post-change timer), so wait on a fence:
-            # an oversized entry right after the marker, whose drop count
-            # proves the source handed off the marker. Retry if the marker
-            # was already sent (1s batch wait).
+            # an entry w/ an oversized field right after the marker, whose
+            # truncation count (at read) proves the source handed off the
+            # marker. Retry if the marker was already sent (1s batch wait).
             for attempt in range(5):
                 word = f"d{attempt}"
-                # Created on the first drop of this Alloy process.
-                drops = alloy_metric(DROPPED, TOO_LONG, optional=True)
+                cuts = alloy_metric(TRUNCATED)
                 emit_system(f"o11y-emit-{word}", [
                     {"MESSAGE": word, "O11Y_MARK": word},
-                    {"O11Y_FENCE": {"repeat": "f", "count": 2 * 1024**2}},
+                    {"O11Y_FENCE": {"repeat": "f", "count": MAX_FIELD + 1}},
                 ])
                 wait_fast(
-                    lambda: alloy_metric(DROPPED, TOO_LONG, True) > drops,
+                    lambda: alloy_metric(TRUNCATED) > cuts,
                     f"Alloy reads past {word}",
                 )
                 sent_before = len(vl_query(mark(word)))

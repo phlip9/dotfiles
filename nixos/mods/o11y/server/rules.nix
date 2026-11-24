@@ -773,8 +773,12 @@ let
       # doesn't retry (4xx but 429, ex: 401 wrong password, 400 from VL), or
       # the in-flight batch at the stop-time drain deadline. Any drop is a
       # loss, so no `for`. Alloy creates the counter at 0 per reason; absent
-      # (logs off) = no alert. Not here: `loki_process_dropped_lines_total
-      # {reason="too_long"}`, lines > 1 MiB dropped by design.
+      # (logs off) = no alert. Not here, separate signals for oversized
+      # entries dropped by design: journal entries w/ > 1 MiB of fields
+      # after the 256 KiB value cut
+      # (`loki_source_journal_target_parsing_errors_total{error=
+      # "entry_too_large"}`) and JSON lines > 1 MiB
+      # (`loki_process_dropped_lines_total{reason="too_long"}`).
       # Both drop rules: `increase`, not `increase_pure`, so a counter back
       # after a scrape gap w/ its old value doesn't fire. Unseen: a drop
       # before a process's first scrape, or just before it exits.
@@ -790,7 +794,12 @@ let
           summary = "Alloy dropped {{ $value | humanize }} log entries in 15m";
           description = lib.concatStringsSep " " [
             "journalctl -u alloy -g 'dropping data' (HTTP status)."
-            "Oversized entries: loki_process_dropped_lines_total."
+            "Oversized entries are separate signals (not this alert):"
+            (
+              "loki_source_journal_target_parsing_errors_total"
+              + ''{error="entry_too_large"},''
+            )
+            ''loki_process_dropped_lines_total{reason="too_long"}.''
           ];
         };
       }

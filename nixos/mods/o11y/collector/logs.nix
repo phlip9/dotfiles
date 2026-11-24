@@ -41,12 +41,22 @@
 # and counts it in `loki_write_dropped_entries_total`: the entries are lost
 # centrally but stay in the local journal (no automatic re-send).
 #
-# Size: lines over 1 MiB are dropped before the write queue (see
-# `loki.process` below), so queue, batches, and protobuf + snappy buffers
-# stay bounded. NOT bounded: the read path (libsystemd decompression, Go
-# copy, JSON encode) holds one whole entry transiently. journald caps
-# entries at 32 MiB for ordinary senders; root and coredump senders can
-# write up to 770 MiB.
+# Size (journald allows 32 MiB entries, 770 MiB from root + coredump):
+# - read (our Alloy patch, caps Go field copies): field values over 256 KiB
+#   are truncated (entry still shipped); an entry whose `NAME=value` fields
+#   exceed 1 MiB after the cut is dropped. The cursor moves past both.
+# - native, NOT capped: libsystemd decompresses a compressed field
+#   (journald compresses fields >= 512 B that shrink) whole into a buffer it
+#   keeps per open journal file until the file closes; v262 ignores
+#   `sd_journal_set_data_threshold` here. Writer-side cap: 32 MiB per entry
+#   from ordinary senders, and one journal file (128 MiB w/ sauna's
+#   `SystemMaxUse=1G`). Worst realistic case: hostile or buggy local input
+#   OOM-restarts the shared unit once; no loop, since a restart resumes past
+#   earlier entries and doesn't rebuild their buffers.
+# - line: JSON lines over 1 MiB (ex: escape-heavy binary, incl. truncated
+#   entries) are dropped before the write queue, so queue, batches, and
+#   protobuf + snappy buffers stay bounded.
+# Dropped entries stay in the local journal.
 #
 # Local mode: `After=victorialogs.service` reverses the stop order only when
 # both stop jobs are in one transaction (shutdown, a joint `systemctl stop`):
@@ -88,6 +98,12 @@ let
   # 204. The JSON-escaped line is never shorter than that estimate.
   # see: <VictoriaLogs>/lib/logstorage/log_rows.go `EstimatedJSONRowLen`
   maxLineSize = "1MiB";
+  # Read bounds (see header). Field: ~45x sauna's largest MESSAGE (5.7 KB
+  # over 3 days). Entry: the line limit; JSON quoting + escapes only grow
+  # it, so the line drop still catches escape-heavy entries.
+  # see: nixos/pkgs/grafana-alloy/journal-bound-entries.patch
+  maxFieldSize = "256KiB";
+  maxEntrySize = "1MiB";
 
   # PRIORITY value (syslog 0-7) -> `level`. Not Alloy's
   # `__journal_priority_keyword`: a sender's PRIORITY_KEYWORD field lands
@@ -128,7 +144,7 @@ let
 
   alloyConfig = ''
     // Host journal shipping (nixos/mods/o11y/collector/logs.nix).
-    // journal -> relabel -> loki.process (size) -> loki.write
+    // journal (read bounds) -> relabel -> loki.process (size) -> loki.write
 
     // Loki labels per entry; all journal fields ride in the JSON line.
     loki.relabel "journal" {
@@ -163,6 +179,11 @@ let
       // entries w/o MESSAGE ship too.
       format_as_json = true
       max_age        = ${alloyLit cfgL.maxAge}
+      // Our patch: truncate longer values
+      // (`loki_source_journal_target_truncated_entries_total`), drop larger
+      // entries (`..._parsing_errors_total{error="entry_too_large"}`).
+      max_field_size = ${alloyLit maxFieldSize}
+      max_entry_size = ${alloyLit maxEntrySize}
     }
 
     // Drop + count (`loki_process_dropped_lines_total{reason="too_long"}`)

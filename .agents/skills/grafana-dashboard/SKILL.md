@@ -404,8 +404,15 @@ Journal logs (system + user journals) of every collector host: Alloy
   `service_name` = profiles' `service_name`.
 - Health (VictoriaMetrics): job `alloy` `loki_source_journal_*`,
   `loki_write_*`, `loki_process_dropped_lines_total`; job `victorialogs`
-  `vl_*`. Not shipped (still in the host's journal): entries > 1 MiB,
-  backlog > 12h at Alloy (re)start. Crash -> ~10s of duplicates.
+  `vl_*`. Field values > 256 KiB are cut to 256 KiB
+  (`loki_source_journal_target_truncated_entries_total`). Not shipped
+  (still in the host's journal): entries w/ > 1 MiB of `NAME=value`
+  fields after that cut
+  (`loki_source_journal_target_parsing_errors_total{error=
+  "entry_too_large"}`), JSON lines > 1 MiB, incl. truncated entries
+  (`loki_process_dropped_lines_total{reason="too_long"}`), backlog > 12h
+  at Alloy (re)start. Neither oversize counter is part of `LogsDropped`.
+  Crash -> ~10s of duplicates.
 - Cost: no default time range (all 90d). Pass both HTTP `start` + `end`
   (they intersect any `_time:` filter), then a stream filter, words, regex
   last, `| fields` early. `limit` bounds output, not scan work.

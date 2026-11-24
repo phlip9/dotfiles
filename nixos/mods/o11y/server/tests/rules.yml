@@ -479,7 +479,9 @@ tests:
               summary: Alloy dropped 3 log entries in 15m
               description: >-
                 journalctl -u alloy -g 'dropping data' (HTTP status).
-                Oversized entries: loki_process_dropped_lines_total.
+                Oversized entries are separate signals (not this alert):
+                loki_source_journal_target_parsing_errors_total{error="entry_too_large"},
+                loki_process_dropped_lines_total{reason="too_long"}.
       - eval_time: 24m
         groupname: logs
         alertname: LogsDropped
@@ -509,7 +511,9 @@ tests:
               summary: Alloy dropped 2 log entries in 15m
               description: >-
                 journalctl -u alloy -g 'dropping data' (HTTP status).
-                Oversized entries: loki_process_dropped_lines_total.
+                Oversized entries are separate signals (not this alert):
+                loki_source_journal_target_parsing_errors_total{error="entry_too_large"},
+                loki_process_dropped_lines_total{reason="too_long"}.
 
   # Too-long lines are dropped by design, and other hosts aren't alerted.
   # sauna has no write drop series at all (absent = 0).

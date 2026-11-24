@@ -796,10 +796,12 @@ in
                     "cat /etc/alloy/config.alloy", timeout=CMD_TIMEOUT
                 )
                 assert f'batch_wait = "{wait}"' in config, (wait, config)
-            # Plus the largest entry Alloy ships (JSON line just under the
-            # 1 MiB drop limit) on both paths, under VL's 4 MiB decode cap.
+            # Plus the largest entry Alloy ships (4 fields under the 256 KiB
+            # field limit; entry + JSON line just under the 1 MiB limits) on
+            # both paths, under VL's 4 MiB decode cap.
             big: dict[str, object] = {
-                "O11Y_BIG": {"repeat": "x", "count": 1_040_000},
+                f"O11Y_BIG{i}": {"repeat": "x", "count": 259_000}
+                for i in range(4)
             }
             emit(collector, "o11y-emit-remote", "remote")
             emit(server, "o11y-emit-local", "local")
