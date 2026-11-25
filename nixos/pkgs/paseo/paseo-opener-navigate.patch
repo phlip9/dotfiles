@@ -1,0 +1,113 @@
+diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
+index bc4b84c4b..646dad6f8 100644
+--- a/packages/app/src/app/_layout.tsx
++++ b/packages/app/src/app/_layout.tsx
+@@ -93,6 +93,7 @@ import {
+   useSettingsSidebarPresentation,
+ } from "@/navigation/settings-presentation";
+ import { ThemedStack } from "@/navigation/themed-stack";
++import { OpenerNavigationListener } from "@/navigation/opener-navigation-listener";
+ import { shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
+ import { AgentNavigationListener } from "@/desktop/agent-navigation";
+ import { LegacyAgentSkillsMigration } from "@/agent-skills/legacy-migration";
+@@ -703,6 +704,7 @@ function ProvidersWrapper({ children }: { children: ReactNode }) {
+       <VoiceProvider>
+         <DesktopWindowControlsSync />
+         <OfferLinkListener />
++        <OpenerNavigationListener />
+         <HostSessionManager />
+         <FaviconStatusSync />
+         {children}
+diff --git a/packages/app/src/navigation/opener-navigation-listener.ts b/packages/app/src/navigation/opener-navigation-listener.ts
+new file mode 100644
+index 000000000..3d0d9d039
+--- /dev/null
++++ b/packages/app/src/navigation/opener-navigation-listener.ts
+@@ -0,0 +1,22 @@
++// paseo-opener-navigate: the browser-only listener; see opener-navigation.ts.
++import { useEffect } from "react";
++import { getIsElectron, isWeb } from "@/constants/platform";
++import { navigateToAgent } from "@/utils/navigate-to-agent";
++import { OPEN_AGENT_ACK, parseOpenAgentRequest } from "./opener-navigation";
++
++export function OpenerNavigationListener(): null {
++  useEffect(() => {
++    if (!isWeb || getIsElectron()) return;
++    const onMessage = (event: MessageEvent) => {
++      const request = parseOpenAgentRequest(event.origin, event.data, window.location.hostname);
++      if (!request) return;
++      // As Paseo Desktop opens a `paseo://h/<server>/agent/<agent>` link.
++      navigateToAgent(request);
++      // A message from another window has that window as its source.
++      (event.source as Window | null)?.postMessage({ type: OPEN_AGENT_ACK }, event.origin);
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, []);
++  return null;
++}
+diff --git a/packages/app/src/navigation/opener-navigation.ts b/packages/app/src/navigation/opener-navigation.ts
+new file mode 100644
+index 000000000..92a93f837
+--- /dev/null
++++ b/packages/app/src/navigation/opener-navigation.ts
+@@ -0,0 +1,59 @@
++// paseo-opener-navigate: lets the page that opened this tab, on a sibling
++// https subdomain (ex: Agent Center at agent-center.example.com), switch it
++// to an agent's chat in place, by postMessage, without a reload. The opener
++// waits for the ack and falls back to a full load without one.
++
++export const OPEN_AGENT_MESSAGE = "paseo.open-agent";
++export const OPEN_AGENT_ACK = "paseo.open-agent.ack";
++
++// Agent routes only, as `buildHostAgentDetailRoute` builds them.
++const AGENT_PATH = /^\/h\/([A-Za-z0-9_-]+)\/agent\/([A-Za-z0-9-]+)$/;
++
++// An IPv4 or IPv6 literal, which has no parent domain.
++const IP_HOSTNAME = /^[\d.]+$|:|^\[/;
++
++export interface OpenAgentRequest {
++  serverId: string;
++  agentId: string;
++}
++
++/**
++ * The site `hostname` belongs to: its parent domain, or itself when it is an
++ * IP or has under three labels, so `example.com` never widens to `com`.
++ */
++export function siteOf(hostname: string): string {
++  const labels = hostname.split(".");
++  if (IP_HOSTNAME.test(hostname) || labels.length < 3) return hostname;
++  return labels.slice(1).join(".");
++}
++
++/** Whether `origin` is https and on the same site as `hostname`. */
++export function isSameSiteHttpsOrigin(origin: string, hostname: string): boolean {
++  let url: URL;
++  try {
++    url = new URL(origin);
++  } catch {
++    return false;
++  }
++  if (url.protocol !== "https:" || !hostname) return false;
++  const site = siteOf(hostname.toLowerCase());
++  return url.hostname === site || url.hostname.endsWith(`.${site}`);
++}
++
++/**
++ * The agent a message asks this tab to open, or null to ignore it: only a
++ * same-site https origin, and only an agent route.
++ */
++export function parseOpenAgentRequest(
++  origin: string,
++  data: unknown,
++  hostname: string,
++): OpenAgentRequest | null {
++  if (!isSameSiteHttpsOrigin(origin, hostname)) return null;
++  if (typeof data !== "object" || data === null) return null;
++  const { type, path } = data as { type?: unknown; path?: unknown };
++  if (type !== OPEN_AGENT_MESSAGE || typeof path !== "string") return null;
++  const match = AGENT_PATH.exec(path);
++  if (!match) return null;
++  return { serverId: match[1], agentId: match[2] };
++}

@@ -1,0 +1,87 @@
+diff --git a/packages/app/src/navigation/opener-navigation.test.ts b/packages/app/src/navigation/opener-navigation.test.ts
+new file mode 100644
+index 000000000..7438f4383
+--- /dev/null
++++ b/packages/app/src/navigation/opener-navigation.test.ts
+@@ -0,0 +1,81 @@
++// paseo-opener-navigate: which messages may switch this tab to an agent.
++import { describe, expect, it } from "vitest";
++import {
++  OPEN_AGENT_MESSAGE,
++  isSameSiteHttpsOrigin,
++  parseOpenAgentRequest,
++  siteOf,
++} from "@/navigation/opener-navigation";
++
++const HOSTNAME = "paseo.example.com";
++const OPENER = "https://agent-center.example.com";
++const PATH = "/h/srv_cnRu6t1jelee/agent/a562dade-a80e-45a2-899f-0381dbe71a9a";
++const REQUEST = { type: OPEN_AGENT_MESSAGE, path: PATH };
++
++describe("siteOf", () => {
++  it("drops the first label of a subdomain", () => {
++    expect(siteOf("paseo.example.com")).toBe("example.com");
++    expect(siteOf("a.b.example.com")).toBe("b.example.com");
++  });
++
++  it("never widens past a registrable-looking domain or an IP", () => {
++    expect(siteOf("example.com")).toBe("example.com");
++    expect(siteOf("localhost")).toBe("localhost");
++    expect(siteOf("127.0.0.1")).toBe("127.0.0.1");
++    expect(siteOf("[::1]")).toBe("[::1]");
++  });
++});
++
++describe("isSameSiteHttpsOrigin", () => {
++  it("accepts https on the site or any subdomain of it", () => {
++    expect(isSameSiteHttpsOrigin(OPENER, HOSTNAME)).toBe(true);
++    expect(isSameSiteHttpsOrigin("https://example.com", HOSTNAME)).toBe(true);
++    expect(isSameSiteHttpsOrigin("https://paseo.example.com", HOSTNAME)).toBe(true);
++    expect(isSameSiteHttpsOrigin("https://a.b.example.com:8443", HOSTNAME)).toBe(true);
++  });
++
++  it.each([
++    ["http on the site", "http://agent-center.example.com"],
++    ["another site", "https://agent-center.example.org"],
++    ["a suffix that isn't a label", "https://evilexample.com"],
++    ["the site as a subdomain elsewhere", "https://example.com.evil.net"],
++    ["the opaque origin", "null"],
++    ["an empty origin", ""],
++  ])("refuses %s", (_name, origin) => {
++    expect(isSameSiteHttpsOrigin(origin, HOSTNAME)).toBe(false);
++  });
++
++  it("refuses any other site when served from an IP", () => {
++    expect(isSameSiteHttpsOrigin("https://0.0.1", "127.0.0.1")).toBe(false);
++    expect(isSameSiteHttpsOrigin("https://127.0.0.1", "127.0.0.1")).toBe(true);
++  });
++});
++
++describe("parseOpenAgentRequest", () => {
++  it("returns the agent an accepted message names", () => {
++    expect(parseOpenAgentRequest(OPENER, REQUEST, HOSTNAME)).toEqual({
++      serverId: "srv_cnRu6t1jelee",
++      agentId: "a562dade-a80e-45a2-899f-0381dbe71a9a",
++    });
++  });
++
++  it("ignores a message from another site", () => {
++    expect(parseOpenAgentRequest("https://example.org", REQUEST, HOSTNAME)).toBeNull();
++  });
++
++  it.each([
++    ["a string", PATH],
++    ["null", null],
++    ["another type", { type: "paseo.open-workspace", path: PATH }],
++    ["no path", { type: OPEN_AGENT_MESSAGE }],
++    ["a path that isn't a string", { type: OPEN_AGENT_MESSAGE, path: 1 }],
++    ["a non-agent route", { type: OPEN_AGENT_MESSAGE, path: "/settings" }],
++    ["a trailing segment", { type: OPEN_AGENT_MESSAGE, path: `${PATH}/x` }],
++    ["a query", { type: OPEN_AGENT_MESSAGE, path: `${PATH}?x=1` }],
++    ["a full url", { type: OPEN_AGENT_MESSAGE, path: `https://example.org${PATH}` }],
++    ["an escaped id", { type: OPEN_AGENT_MESSAGE, path: "/h/srv%2F/agent/a" }],
++    ["a dot segment", { type: OPEN_AGENT_MESSAGE, path: "/h/../agent/a" }],
++  ])("ignores %s", (_name, data) => {
++    expect(parseOpenAgentRequest(OPENER, data, HOSTNAME)).toBeNull();
++  });
++});

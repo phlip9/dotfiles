@@ -56,6 +56,9 @@ let
     # Disable provider CLI release update checks and in-place self-updaters;
     # provider binaries are managed declaratively by Nix.
     ./paseo-disable-provider-updates.patch
+    # Web UI: let a same-site https opener tab (Agent Center) switch this tab
+    # to an agent's chat in place via postMessage, w/o a reload.
+    ./paseo-opener-navigate.patch
   ];
 
   sharedPackages = [
