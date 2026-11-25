@@ -46,6 +46,9 @@
                         "origin": self.headers.get("Origin"),
                         "human": os.environ.get("AGENT_CENTER_HUMAN_NAME"),
                         "paseo_home": os.environ.get("PASEO_HOME"),
+                        "paseo_web_url": os.environ.get(
+                            "AGENT_CENTER_PASEO_WEB_URL"
+                        ),
                     }
                 ).encode()
                 self.send_response(200)
@@ -82,6 +85,7 @@
         profile = "${stubServer}";
         paseoHome = "/home/alice/paseo";
         paseoPackage = pkgs.writeShellScriptBin "paseo" "exit 1";
+        paseoWebUrl = "https://paseo.test";
       };
 
       services.nginx.virtualHosts."agent-center.test" = {
@@ -162,6 +166,7 @@
             resp = json.loads(out)
             assert resp["human"] == "Alice", resp
             assert resp["paseo_home"] == "/home/alice/paseo", resp
+            assert resp["paseo_web_url"] == "https://paseo.test", resp
 
         with subtest("only alice and nginx reach the listener"):
             assert_owner_match()

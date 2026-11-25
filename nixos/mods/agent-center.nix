@@ -177,6 +177,19 @@ in
       description = "Paseo daemon's `$PASEO_HOME`, which the server mirrors.";
     };
 
+    paseoWebUrl = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = paseoCfg.webUi.publicBaseUrl;
+      defaultText = lib.literalExpression "config.services.paseo.webUi.publicBaseUrl";
+      example = "https://paseo.example.com";
+      description = ''
+        Paseo web UI origin. Open in Paseo shows an agent's chat there, in
+        one reused browser tab, instead of Paseo Desktop (`paseo://`). The
+        tab switches agents in place only when the dashboard is served from
+        an https origin on the same site (ex: `domain`); else it reloads.
+      '';
+    };
+
     paseoPackage = lib.mkOption {
       type = lib.types.package;
       default = paseoCfg.package;
@@ -241,6 +254,9 @@ in
           }
           // lib.optionalAttrs (cfg.humanName != null) {
             AGENT_CENTER_HUMAN_NAME = cfg.humanName;
+          }
+          // lib.optionalAttrs (cfg.paseoWebUrl != null) {
+            AGENT_CENTER_PASEO_WEB_URL = cfg.paseoWebUrl;
           };
 
           serviceConfig = {
