@@ -411,11 +411,33 @@
   # --- Agent Center - agents' open threads w/ me --- #
 
   # Install/update: `agent-center-install` (as phlip9)
-  # Connect: `ssh -L 4400:127.0.0.1:4400 sauna`, open http://127.0.0.1:4400
+  # Connect: open https://agent-center.phlip9.com, sign in w/ GitHub
   services.agent-center = {
     enable = true;
     humanName = "Philip";
+    domain = "agent-center.phlip9.com";
   };
+
+  # GitHub login in front of agent-center.phlip9.com, for phlip9 only.
+  # OAuth app: https://github.com/settings/applications (phlip9-agent-center)
+  services.oauth2-proxy = {
+    enable = true;
+    provider = "github";
+    clientID = "Ov23liTsc5oKNyz3QvQj";
+    redirectURL = "https://agent-center.phlip9.com/oauth2/callback";
+    clientSecretFile = config.sops.secrets.agent-center-oauth2-client-secret.path;
+    cookie.secretFile = config.sops.secrets.agent-center-oauth2-cookie-secret.path;
+    email.domains = [ "*" ];
+    extraConfig.github-user = "phlip9";
+    # Only nginx, on loopback, sends it X-Forwarded-* headers.
+    reverseProxy = true;
+    trustedProxyIP = [
+      "127.0.0.1/32"
+      "::1/128"
+    ];
+  };
+  sops.secrets.agent-center-oauth2-client-secret = { };
+  sops.secrets.agent-center-oauth2-cookie-secret = { };
 
   # Contain runaway agent procs to the paseo cgroup.
   #
