@@ -339,12 +339,21 @@
           workingDir = "/home/phlip9/dev/lexe";
           runOnStartup = true;
         };
+
+        "lexe-app/lexe-projects" = {
+          secretName = "github-webhook-secret-lexeapp-lexeprojects";
+          branches = [ "master" ];
+          command = [ cmdFetchResetMaster ];
+          workingDir = "/home/phlip9/dev/lexe-projects";
+          runOnStartup = true;
+        };
       };
   };
   sops.secrets.github-webhook-secret-phlip9-dotfiles = { };
   sops.secrets.github-webhook-secret-phlip9-rbitcoin = { };
   sops.secrets.github-webhook-secret-phlip9-vss-server = { };
   sops.secrets.github-webhook-secret-lexeapp-lexe = { };
+  sops.secrets.github-webhook-secret-lexeapp-lexeprojects = { };
 
   # give agents running on this machine limited access to certain repos, so they
   # can only write to `agent/**` branches.
