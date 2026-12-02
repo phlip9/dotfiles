@@ -37,6 +37,9 @@ let
 
   # Hard OOM cap; omit MemoryHigh so runaway queries OOM-kill fast instead of
   # thrashing.
+  #
+  # Keep in sync: nixos/sauna/grafana/logs.json "Memory:
+  # victorialogs.service" description.
   memoryMax = "2G";
   # Soft Go GC target at 75% of `memoryMax`.
   goMemLimit = "1536MiB";
@@ -47,6 +50,9 @@ let
   # Best-effort disk cap. VL checks every ~10s and drops the oldest day
   # partitions, but always keeps the newest two days, so a log flood can exceed
   # this. `minFreeDiskSpace` is the hard disk backstop.
+  #
+  # Keep in sync: nixos/sauna/grafana/logs.json "Stored size" + "VictoriaLogs
+  # disk" descriptions.
   maxDiskSpaceUsage = "20GiB";
 
   # Max decoded Loki push size (default 64 MiB). VL reads the snappy header
@@ -145,6 +151,8 @@ in
 
     retentionPeriod = lib.mkOption {
       type = lib.types.str;
+      # Keep in sync: nixos/sauna/grafana/logs.json "Stored size"
+      # description.
       default = "90d";
       example = "30d";
       description = ''
@@ -156,6 +164,8 @@ in
 
     minFreeDiskSpace = lib.mkOption {
       type = lib.types.str;
+      # Keep in sync: nixos/sauna/grafana/logs.json "Storage" + "Free disk"
+      # descriptions.
       default = "10GiB";
       internal = true;
       description = ''

@@ -85,6 +85,10 @@ let
   # Read-side caps in our Alloy patch. 256 KiB is ~45x sauna's largest
   # observed MESSAGE (5.7 KB over 3 days). Escape-heavy entries that grow
   # past 1 MiB after JSON encoding are still caught by `maxLineSize`.
+  #
+  # Keep in sync: nixos/sauna/grafana/logs.json "Dropped / truncated"
+  # description.
+  #
   # see: nixos/pkgs/grafana-alloy/journal-bound-entries.patch
   maxFieldSize = "256KiB";
   maxEntrySize = "1MiB";
@@ -224,6 +228,9 @@ in
       # Local loopback pushes are cheap, so default to 1s for near-real-time
       # debugging. Remote pushes incur HTTPS + auth overhead, so batch to 15s
       # (matching profile pushes).
+      #
+      # Keep in sync: nixos/sauna/grafana/logs.json "Ship lag p99"
+      # description.
       default = if isLocal then "1s" else "15s";
       defaultText = lib.literalExpression ''
         if collector.remote == null then "1s" else "15s"
