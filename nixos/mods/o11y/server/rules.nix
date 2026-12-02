@@ -1,27 +1,23 @@
-# Alert rules + inhibitions for sauna's hosts and services. Just data that
-# ./alerting.nix imports and wires into vmalert and Alertmanager.
+# Alert rules and Alertmanager inhibitions for sauna's hosts and services.
+# Pure data imported by ./alerting.nix for vmalert and Alertmanager.
 #
-# Severity:
-# - `page`: wake me up (@mention by day). Box full, wedged, or losing data.
-# - `warn`: look today.
-# - `info`: context, ex: for a later page or a morning glance.
+# Severities:
+# - `page`: wake me up (@mention by day); host full, wedged, or losing data.
+# - `warn`: investigate today.
+# - `info`: context for a later page or morning check.
 #
-# Each rule: `for` long enough to ride out deploy restarts (scrapes run every
-# 1m), `summary` says what, `description` says where to look. Thresholds
-# were back-tested over 90d of sauna data.
+# Design: `for` durations ride out deploy restarts (1m scrape interval),
+# `summary` states the problem, and `description` points to where to look.
+# Thresholds were back-tested against 90d of sauna data.
 #
-# Host scoping: only hosts in `server.alerting.instances` get alerts. Every
-# selector on series a collector scrapes (exporters, Alloy, `up`) carries
-# the `inst` matcher. Aggregates over these series are `by (instance)`.
+# Host scoping: only hosts in `server.alerting.instances` fire host alerts.
+# Collector-scraped series (exporters, Alloy, `up`) carry the `inst` matcher
+# and aggregate `by (instance)`. Server-only metrics (vmalert, Alertmanager,
+# Grafana, VictoriaLogs) and blackbox probes (`instance=<url>`) are unscoped.
 #
-# Not scoped: server-only self metrics (vmalert, Alertmanager, Grafana) and
-# blackbox probes, which are labeled `instance=<url>`.
-#
-# Keep in sync: nixos/sauna/grafana/overview.json mirrors some rules in its
-# tiles, thresholds, and descriptions; each such rule says so. Its alert
-# table, counts, and annotations use the `severity` values above.
-#
-# Unit tests: ./tests/rules.yml
+# see: ./alerting.nix
+# see: ./tests/rules.yml
+# see: nixos/sauna/grafana/overview.json (mirrors severities and noted rules)
 {
   config,
   lib,
@@ -32,27 +28,20 @@ let
   cfgExporters = config.services.prometheus.exporters;
   cfgRbitcoin = config.services.rbitcoin;
 
-  # Hosts that get host-level alerts, see `server.alerting.instances`. Their
-  # names are plain `[A-Za-z0-9_-]+` (option type): no regex escaping.
+  # Alerted hostnames (`server.alerting.instances` restricts them to
+  # `[A-Za-z0-9_-]+`, so no regex escaping is needed).
   alertedInstances = cfg.alerting.instances;
   instRegex = lib.concatStringsSep "|" alertedInstances;
-  # Label matcher for alerted hosts' series. Goes into every selector of a
-  # collector's series: `node_load5{${inst}}`, `up{job="x", ${inst}}`.
-  # Also an Alertmanager matcher.
+  # Matcher for alerted hosts' series (PromQL selectors and Alertmanager).
   inst = ''instance=~"${instRegex}"'';
-  # Alertmanager matcher for alerts that aren't about an alerted host: no
-  # `instance` label (aggregates), or a probe URL.
+  # Alertmanager matcher for non-host alerts (aggregates without `instance`, or
+  # probe URLs).
   notInst = ''instance!~"${instRegex}"'';
 
-  # Units that must stay active. `github-agent-authd.service` is socket
-  # activated and idles inactive, so watch its socket. Units that don't
-  # exist on a host have no series and never fire.
-  #
-  # Keep in sync: nixos/sauna/grafana/overview.json "Services" tiles +
-  # "Status timeline" check most of these units by name, plus
-  # paseo-relay, vmagent, vmalert, alertmanager, alloy, pyroscope,
-  # nix-daemon.socket. As w/ these rules, a unit missing on a host hides
-  # its checks there (incl. its service's scrapes + probes).
+  # Units that must stay active. `github-agent-authd.service` is
+  # socket-activated and idles inactive, so watch its socket. Missing units
+  # emit no series and never fire.
+  # see: nixos/sauna/grafana/overview.json ("Services" tiles, "Status timeline")
   watchedUnits = [
     "github-agent-authd.socket"
     "github-webhook.service"
@@ -67,13 +56,12 @@ let
     "victoriametrics.service"
   ];
 
-  # `alertname=~"a|b|c"` matcher
+  # Build an `alertname=~"a|b|c"` matcher.
   alertnameIn = names: ''alertname=~"${lib.concatStringsSep "|" names}"'';
 
-  # Always-firing heartbeat. Alertmanager routes it only to healthchecks.io,
-  # which alerts (off-box) when the pings stop. Keep in sync:
-  # nixos/sauna/grafana/overview.json uses it as the alert feed heartbeat
-  # (alerting tile, Host health counts, alert tables) and hides it by name.
+  # Always-firing heartbeat routed only to healthchecks.io, which alerts off-box
+  # if pings stop.
+  # see: nixos/sauna/grafana/overview.json (alert heartbeat, hidden by name)
   watchdogGroup = {
     name = "watchdog";
     rules = [
@@ -93,10 +81,9 @@ let
   targetsGroup = {
     name = "targets";
     rules = [
-      # rbitcoin restarts slowly, see its own group. Blackbox's `up` is
-      # labeled w/ the probe URL, like its probes: not host-scoped. Keep in
-      # sync: nixos/sauna/grafana/overview.json "Failed scrapes" description
-      # (5m).
+      # rbitcoin restarts slowly and has its own rule. Blackbox `up` is labeled
+      # with the probe URL rather than a host, so it is unscoped.
+      # see: nixos/sauna/grafana/overview.json ("Failed scrapes", 5m)
       {
         alert = "TargetDown";
         expr = lib.concatStringsSep " " [
@@ -110,16 +97,9 @@ let
           description = "Service down or wedged? journalctl -u <its unit>";
         };
       }
-      # vmagent writes no stale markers when it stops (or the host dies),
-      # and a dead scraper writes no `up == 0`; the host's series just stop,
-      # so TargetDown can't see it.
-      #
-      # Fires per alerted host w/o a single node-exporter `up` sample (0 or 1)
-      # for 3m, + 2m `for`. Deploys restart vmagent in seconds (<= 1 missed 1m
-      # scrape); at boot, `for` covers the time to vmagent's first scrape.
-      #
-      # Never fires for a host that isn't in `alerting.instances`. Nothing to
-      # inhibit: the host's other alerts have no data while it fires.
+      # A dead host or vmagent stops emitting series without writing `up == 0`
+      # or stale markers, so TargetDown cannot catch it. Fires after 3m without
+      # a node-exporter `up` sample plus 2m `for`, riding out deploys and boot.
       {
         alert = "HostNotReporting";
         expr = lib.concatMapStringsSep " or " (
@@ -142,13 +122,10 @@ let
   hostGroup = {
     name = "host";
     rules = [
-      # Inhibits restart noise for 15m, see `inhibitRules`.
-      #
-      # Fires for 15m once nixos-exporter's boot count exceeds its last value
-      # from >= 15m ago, looking back up to a day: a reboot gap (+ its stale
-      # marker) doesn't hide the old value. Clock-independent, unlike
-      # `node_boot_time_seconds`. A new series (first install, relabel) has
-      # no old value, so no false reboot, unlike `delta`/`increase`.
+      # Fires for 15m when nixos-exporter's boot count exceeds its last value
+      # from >= 15m ago (1d lookback spans reboot gaps). Clock-independent
+      # (unlike `node_boot_time_seconds`) and ignores brand-new series (unlike
+      # `delta`/`increase`). Inhibits restart noise for 15m (`inhibitRules`).
       {
         alert = "HostRebooted";
         expr = lib.concatStringsSep " " [
@@ -161,8 +138,8 @@ let
           description = "Expected after a deploy w/ a new kernel; else why?";
         };
       }
-      # `for` is short on purpose: on 2026-10-29 available memory went
-      # 85% -> 2% in 6 min, then the box froze.
+      # Short `for`: on 2026-10-29 available memory dropped 85% -> 2% in 6m
+      # before the host froze.
       {
         alert = "MemLow";
         expr = lib.concatStringsSep " " [
@@ -176,7 +153,7 @@ let
           description = "Find the hog: systemd-cgtop -m";
         };
       }
-      # systemd-oomd kills don't count, only the kernel OOM killer.
+      # Kernel OOM killer only (excludes systemd-oomd).
       {
         alert = "OOMKill";
         expr = "increase(node_vmstat_oom_kill{${inst}}[15m]) > 0";
@@ -186,8 +163,8 @@ let
           description = "journalctl -k -g 'Out of memory'";
         };
       }
-      # CI saturating the CPU is by design; only long stretches count.
-      # Per host: its load / its CPU threads (1 `idle` series each).
+      # CI routinely saturates CPU; only sustained overload matters.
+      # Divides each host's load5 by its own CPU thread count.
       {
         alert = "LoadHigh";
         expr = lib.concatStringsSep " " [
@@ -203,8 +180,7 @@ let
           description = "Runaway CI build or agent? systemd-cgtop";
         };
       }
-      # Keep in sync: nixos/sauna/grafana/overview.json "Host health" clock
-      # tile (same checks).
+      # see: nixos/sauna/grafana/overview.json ("Host health" clock tile)
       {
         alert = "ClockBad";
         expr = lib.concatStringsSep " " [
@@ -308,9 +284,8 @@ let
           description = "journalctl -k -g 'EXT4-fs error|I/O error'";
         };
       }
-      # RAID0: one lost member loses the array, so this fires late.
-      # Keep in sync: nixos/sauna/grafana/overview.json "Host health" RAID
-      # tile (same checks; hidden on hosts w/o the mdadm collector).
+      # RAID0 loses the array on one failed disk, so this fires late.
+      # see: nixos/sauna/grafana/overview.json ("Host health" RAID tile)
       {
         alert = "MdFailed";
         expr = lib.concatStringsSep " " [
@@ -357,8 +332,8 @@ let
           description = "systemctl status {{ $labels.name }}";
         };
       }
-      # Timers that never ran report 0, skip them. acme timers have a
-      # randomized delay; renewals start 30d out.
+      # Skip never-run timers (value 0). ACME timers have a randomized delay
+      # and start renewing 30d before expiry.
       {
         alert = "TimerStale";
         expr =
@@ -383,8 +358,8 @@ let
     ];
   };
 
-  # vmalert + Alertmanager self-health. A dead pipeline can't report itself;
-  # the healthchecks.io checks cover that. These catch partial failures.
+  # vmalert and Alertmanager self-health. Catches partial failures;
+  # healthchecks.io covers a dead pipeline.
   alertingGroup = {
     name = "alerting";
     rules = [
@@ -429,8 +404,8 @@ let
           description = "journalctl -u alertmanager";
         };
       }
-      # If Discord fails, this alert can't reach Discord either: check
-      # Grafana. healthchecks.io only notices if the Watchdog pings fail too.
+      # If Discord delivery fails, this alert cannot reach Discord either; check
+      # Grafana (healthchecks.io only notices if Watchdog pings fail too).
       {
         alert = "AlertmanagerNotifyFailed";
         expr = lib.concatStringsSep " " [
@@ -450,9 +425,8 @@ let
   grafanaGroup = {
     name = "grafana";
     rules = [
-      # Health checks run ~10/h. Keep in sync:
-      # nixos/sauna/grafana/overview.json "Services" grafana tile + "Status
-      # timeline" (>= 2 failed checks in 15m).
+      # Health checks run ~10/h.
+      # see: nixos/sauna/grafana/overview.json ("Services" grafana tile)
       {
         alert = "GrafanaSyncUnhealthy";
         expr = lib.concatStrings [
@@ -468,10 +442,9 @@ let
           ];
         };
       }
-      # No health checks: controller stuck, or no Repository resource.
-      # Grafana creates the check counter on the first check, so a
-      # controller stuck since startup has no series: count that as 0, if
-      # Grafana is up and reports a Repository.
+      # Fires when no Repository resource exists, or when health checks stop.
+      # Grafana creates the counter on its first check, so treat a missing
+      # counter as 0 when Grafana is up and has a Repository.
       {
         alert = "GrafanaSyncStalled";
         expr = lib.concatStrings [
@@ -560,11 +533,9 @@ let
           description = "No 2xx w/ valid cert. curl -v {{ $labels.instance }}";
         };
       }
-      # ACME renews 30d out, so <3d left = renewals failing for 4 weeks.
-      # Once expired, TLS verification fails and the probe stops reporting
-      # expiry, so ProbeFailed takes over. Keep in sync:
-      # nixos/sauna/grafana/overview.json "Min cert validity" (red < 3d,
-      # description).
+      # ACME renews 30d out, so < 3d left means renewals have failed for ~4
+      # weeks. Once expired, TLS fails and ProbeFailed takes over.
+      # see: nixos/sauna/grafana/overview.json ("Min cert validity")
       {
         alert = "CertExpiry";
         expr = lib.concatStringsSep " " [
@@ -618,9 +589,8 @@ let
           description = "Dispatcher stuck? journalctl -u nixbot";
         };
       }
-      # Uploads go through niks3 to R2. Keep in sync:
-      # nixos/sauna/grafana/overview.json "Cache upload backlog" description
-      # (30m, 15m).
+      # Uploads go through niks3 to R2.
+      # see: nixos/sauna/grafana/overview.json ("Cache upload backlog")
       {
         alert = "NixbotUploadStuck";
         expr = lib.concatStringsSep " " [
@@ -635,9 +605,9 @@ let
           description = "niks3 or R2 trouble? journalctl -u niks3 -u nixbot";
         };
       }
-      # `nixbot_builds{status}` is a gauge, the build rows per status, and
-      # retention cleanup shrinks it. Clamp each 1h delta at 0, so a
-      # cleanup counts as no new builds. Usually code, not infra.
+      # `nixbot_builds` is a gauge that retention cleanup shrinks; clamp 1h
+      # deltas at 0 so cleanup does not distort the ratio. Usually code, not
+      # infra.
       {
         alert = "NixbotBuildFailures";
         expr =
@@ -660,17 +630,16 @@ let
     ];
   };
 
-  # Continuous profiling: Alloy eBPF collector -> Pyroscope. TargetDown
-  # covers either one down. Profiles are best-effort, so nothing pages.
+  # Continuous profiling (Alloy eBPF -> Pyroscope). Best-effort, so nothing
+  # pages; TargetDown covers outages.
   profilingGroup = {
     name = "profiling";
     rules = [
-      # Profiles lost: pushes that failed after all retries (Pyroscope down
-      # or rejecting), or profiles that missed their push deadline (one
-      # collect interval). Drops must keep happening for 15m (short window
-      # + `for`), so one-off bursts don't fire, ex: a big nix build. The
-      # write counter only exists after its first drop. Keep in sync:
-      # nixos/sauna/grafana/overview.json "Profiles dropped" (same metrics).
+      # Fires on sustained drops (failed pushes after retries, or profiles
+      # missing their collect-interval deadline) for 15m to ignore one-off
+      # bursts like big nix builds. The write drop counter only appears after
+      # the first drop.
+      # see: nixos/sauna/grafana/overview.json ("Profiles dropped")
       {
         alert = "ProfilesDropped";
         expr = lib.concatStrings [
@@ -685,8 +654,8 @@ let
           description = "journalctl -u alloy -u pyroscope";
         };
       }
-      # Ex: the eBPF profiler failed to load (missing cap, kernel change).
-      # A silently broken profiler (`[unknown]` frames) doesn't show here.
+      # Catches failed components (e.g. eBPF load errors), not silent profiler
+      # issues like `[unknown]` frames.
       {
         alert = "AlloyUnhealthy";
         expr = lib.concatStrings [
@@ -703,12 +672,10 @@ let
           ];
         };
       }
-      # Retention is time-based only, no size cap. From the pyroscope-du
-      # timer (./pyroscope.nix).
+      # Runaway disk guard from the pyroscope-du timer (./pyroscope.nix);
+      # retention is time-based only. Sauna uses ~80 MB/day (~2.5 GB over 30d).
       {
         alert = "PyroscopeDiskHigh";
-        # A runaway guard, far above normal use: ~80 MB/day on sauna
-        # (2026-11), so ~2.5 GB at 30d retention, plus remote hosts.
         expr = "pyroscope_data_bytes{${inst}} > 50e9";
         for = "1h";
         labels.severity = "warn";
@@ -720,32 +687,28 @@ let
     ];
   };
 
-  # Logs: Alloy journal shipper -> VictoriaLogs. TargetDown covers either
-  # one down. Logs are best-effort, so nothing pages. Entries lost centrally
-  # still sit in the sending host's journal.
+  # Logs (Alloy journal shipper -> VictoriaLogs). Best-effort, so nothing pages
+  # (dropped entries remain in the sending host's local journal). TargetDown
+  # covers outages.
   #
-  # VictoriaLogs' own series, scraped by this host's vmagent. Remote writers
-  # pick their own `job`, but the server pins `instance` to their username,
-  # so this host's name is the provenance.
+  # Scope VictoriaLogs self-metrics to this host: remote writers choose their
+  # own `job`, but ingest pins `instance` to their username.
   vlSelf = ''job="victorialogs", instance="${config.networking.hostName}"'';
   logsGroup = {
     name = "logs";
     rules = [
-      # VictoriaLogs refuses or drops rows; `reason` says which:
-      # - `read_only`: free disk below `server.logs.minFreeDiskSpace`.
-      #   Inserts get 429 and shippers retry, so nothing is lost yet. Free
-      #   space near the reserve can flap, so (in the expr) every sample in
-      #   the last 5m is 1, and there are >= 4 of the ~5 scrapes (1m): one
-      #   may miss, but a first sample, a lone sample after a gap, or the
-      #   last sample before scrapes stop can't fire it. On sauna,
-      #   RootDiskFull (< 5% of /) fires long before the reserve and
-      #   inhibits this.
-      # - `vl_rows_dropped_total` reasons (timestamp outside retention or
-      #   too far ahead, too many fields): rows lost, though the push got a
-      #   2xx. Any drop fires at once. `debug` = the client asked to discard.
-      # Not counted, WARN log only: rows > 2 MiB (Alloy drops lines > 1 MiB
-      # first), field names > 128 B, writes to inactive partitions.
-      # Server-only, like vmalert's own: no `inst` matcher, see `vlSelf`.
+      # Fires when VictoriaLogs stops storing rows, labeled by `reason`:
+      # - `read_only`: free disk fell below `server.logs.minFreeDiskSpace`.
+      #   Inserts return 429 and shippers retry, so nothing is lost yet.
+      #   Requires >= 4 of ~5 1m scrapes to be 1 in the last 5m to ignore brief
+      #   flaps, startup, and stale samples after scrapes stop. On sauna,
+      #   RootDiskFull (< 5%) fires first and inhibits this.
+      # - `vl_rows_dropped_total` (excluding `debug` discards): rows were
+      #   silently dropped despite a 2xx push (bad timestamp, too many fields).
+      #   Fires immediately.
+      #
+      # Uncounted (WARN log only): rows > 2 MiB (Alloy drops > 1 MiB first),
+      # field names > 128 B, and writes to inactive partitions.
       {
         alert = "VictoriaLogsNotStoring";
         expr =
@@ -764,24 +727,18 @@ let
         annotations = {
           summary = "VictoriaLogs not storing logs: {{ $labels.reason }}";
           description = lib.concatStringsSep " " [
-            "read_only: free disk on / (inserts get 429, shippers retry)."
-            "Else rows lost: journalctl -u victorialogs -g 'skipping|dropping'"
+            "If read_only, free disk on / (shippers retry 429s)."
+            "Otherwise rows were dropped: journalctl -u victorialogs -g 'skipping|dropping'"
           ];
         };
       }
-      # An alerted host's Alloy gave up on log batches: a push error it
-      # doesn't retry (4xx but 429, ex: 401 wrong password, 400 from VL), or
-      # the in-flight batch at the stop-time drain deadline. Any drop is a
-      # loss, so no `for`. Alloy creates the counter at 0 per reason; absent
-      # (logs off) = no alert. Not here, separate signals for oversized
-      # entries dropped by design: journal entries w/ > 1 MiB of fields
-      # after the 256 KiB value cut
-      # (`loki_source_journal_target_parsing_errors_total{error=
-      # "entry_too_large"}`) and JSON lines > 1 MiB
-      # (`loki_process_dropped_lines_total{reason="too_long"}`).
-      # Both drop rules: `increase`, not `increase_pure`, so a counter back
-      # after a scrape gap w/ its old value doesn't fire. Unseen: a drop
-      # before a process's first scrape, or just before it exits.
+      # Fires immediately when an alerted host's Alloy drops log batches:
+      # non-retryable 4xx (except 429, e.g. 401 or 400) or batches left over at
+      # the shutdown drain deadline. Oversized entries dropped by design are
+      # tracked separately in Alloy's parsing/process metrics.
+      #
+      # Uses `increase` (not `increase_pure`) so a counter returning after a
+      # scrape gap at its old value does not fire.
       # see: ../collector/logs.nix
       {
         alert = "LogsDropped";
@@ -792,15 +749,7 @@ let
         labels.severity = "warn";
         annotations = {
           summary = "Alloy dropped {{ $value | humanize }} log entries in 15m";
-          description = lib.concatStringsSep " " [
-            "journalctl -u alloy -g 'dropping data' (HTTP status)."
-            "Oversized entries are separate signals (not this alert):"
-            (
-              "loki_source_journal_target_parsing_errors_total"
-              + ''{error="entry_too_large"},''
-            )
-            ''loki_process_dropped_lines_total{reason="too_long"}.''
-          ];
+          description = "journalctl -u alloy -g 'dropping data' (check HTTP status)";
         };
       }
     ];
@@ -870,17 +819,15 @@ in
   ++ lib.optional cfg.logs.enable logsGroup
   ++ lib.optional (cfgRbitcoin.enable && cfgRbitcoin.metrics) rbitcoinGroup;
 
-  # Alertmanager `inhibit_rules`. While a source alert fires, matching target
-  # alerts are not sent.
+  # Alertmanager `inhibit_rules`: suppress target alerts while a matching
+  # source alert fires.
   #
-  # Every source is a host alert w/ `instance=<host>`. Targets are either:
-  # - host alerts (`instance=<host>`, incl. per-host service aggregates):
-  #   only muted by the same host's source, `equal = [ "instance" ]`.
-  #   Alertmanager compares a label missing on one side as "", so this
-  #   rule never matches the targets below.
-  # - server-level alerts: no `instance` (vmalert, Alertmanager, Grafana
-  #   aggregates) or a probe URL. Only muted by a source on the server's
-  #   own host: they're about its services, which its trouble explains.
+  # Every source is a host alert (`instance=<host>`):
+  # - Host targets (`instance=<host>`) are muted only by the same host's source
+  #   via `equal = [ "instance" ]` (Alertmanager treats a missing label as "",
+  #   so this never matches server-level targets).
+  # - Server-level targets (no `instance`, or a probe URL) are muted only by a
+  #   source on the server's own host.
   inhibitRules =
     let
       serverInst = ''instance="${config.networking.hostName}"'';

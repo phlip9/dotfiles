@@ -1,14 +1,13 @@
-# Shared o11y collector helpers: scrape targets, remote ingest + log push
-# URLs, and the one cgroup -> `service_name` naming policy for all Alloy
-# pipelines.
+# Shared o11y collector helpers: scrape targets, ingest/push URLs, and the
+# cgroup-to-service_name relabeling rules used by all Alloy pipelines.
 { config }:
 
 rec {
   exporterAddr = exporter: "${exporter.listenAddress}:${toString exporter.port}";
 
-  # Label target w/ `instance=<hostname>` instead of `<addr>:<port>` so
-  # Grafana `$instance` filters all jobs on a host (sync w/
-  # nixos/sauna/grafana/*.json).
+  # Label targets with `instance=<hostname>` instead of `<addr>:<port>` so
+  # Grafana `$instance` filters all jobs on a host.
+  # see: nixos/sauna/grafana/*.json
   hostTargets = target: [
     {
       targets = [ target ];
@@ -18,8 +17,9 @@ rec {
 
   exporterTargets = exporter: hostTargets (exporterAddr exporter);
 
-  # Remote collector ingest URL layout (../server/ingest.nix). Paths are
-  # relative to `prefix` (collector `remote.url` = `https://<vhost>/o11y`).
+  # Remote collector ingest URL layout. Paths are relative to `prefix`
+  # (collector `remote.url` = `https://<vhost>/o11y`).
+  # see: ../server/ingest.nix
   ingest = {
     prefix = "/o11y";
     metricsPath = "/metrics/api/v1/write";
@@ -29,47 +29,49 @@ rec {
     # Alloy `loki.write` posts to `logsPath` + `logsPush.path`.
     logsPath = "/logs";
 
-    # Interpolated unescaped into VM's `extra_label=instance=<user>` and VL's
-    # `extra_fields=host_name=<user>` queries; restrict to URL-safe hostname
-    # chars (superset of `networking.hostName`).
+    # Interpolated unescaped into VM (`extra_label=instance=<user>`) and VL
+    # (`extra_fields=host_name=<user>`) query strings; restrict to URL-safe
+    # hostname chars (superset of `networking.hostName`).
     usernameRegex = "^[A-Za-z0-9_-]+$";
   };
 
-  # VictoriaLogs Loki push endpoint + its fixed query. Local collectors push
-  # here directly (./logs.nix); the remote ingest location (../server/
-  # ingest.nix) proxies to the same path + query w/ the authenticated host.
+  # VictoriaLogs Loki push endpoint and fixed query params. Used directly by
+  # local collectors and proxied with the authenticated username by remote
+  # ingest.
+  # see: ./logs.nix
+  # see: ../server/ingest.nix
   logsPush = {
     path = "/insert/loki/api/v1/push";
 
-    # `host`: pinned `host_name`, interpolated unescaped: `ingest.usernameRegex`
-    # chars or an nginx var holding them (no `&`, `,`, `=`, `%`, `+`, or
-    # whitespace to split the query or the `extra_fields` list). Extra fields
-    # override same-named client fields (labels, JSON keys, metadata).
-    # Explicit `_stream_fields` turns every other label (`level`) into a
-    # plain field. `_msg_field` renames the JSON line's MESSAGE key. `job` is
-    # the source's mandatory routing label: drop it.
+    # `host` is interpolated unescaped into `extra_fields`, so callers must
+    # pass a value matching `ingest.usernameRegex` (or an nginx var validated
+    # against it).
     # see: <VictoriaLogs>/app/vlinsert/insertutil/common_params.go
     # see: <VictoriaLogs>/lib/logstorage/log_rows.go `GetLogRows`
     query =
       host:
       builtins.concatStringsSep "&" [
+        # Non-stream labels (e.g. `level`) become plain fields.
         "_stream_fields=host_name,service_name"
+        # Server-pinned host_name; overrides any client-supplied value.
         "extra_fields=host_name=${host}"
         "_msg_field=MESSAGE"
+        # Drop Alloy's mandatory `job` routing label.
         "ignore_fields=job"
       ];
   };
 
-  # Alloy relabel `rule` blocks: cgroup v2 path -> `service_name`. ONE rule
-  # set for profiles (./profiling.nix) and logs (./logs.nix), so both signals
-  # name a unit the same way:
-  # - system unit: `<unit>`, template instances collapse to `<template>@`
-  # - user sessions + managers: `user-<name>` (fixed-uid normal users) or
-  #   `user-<uid>`
-  # - PID 1 (`init.scope`): `systemd`
-  # - anything else w/o a value yet: `fallback`
-  # `source` is the label holding the path; `prefix` precedes its leading `/`
-  # (`0::` in /proc/<pid>/cgroup, "" in journal `_SYSTEMD_CGROUP`).
+  # Alloy relabel rules mapping a cgroup v2 path to `service_name`. Shared by
+  # profiling and logs so both signals name units identically:
+  # - system units -> `<unit>` (template instances collapse to `<template>@`)
+  # - user slices -> `user-<name>` for fixed-uid normal users, else `user-<uid>`
+  # - PID 1 (`init.scope`) -> `systemd`
+  # - unmatched -> `fallback` (only when `service_name` is still empty)
+  #
+  # `source` is the input label; `prefix` precedes the leading `/` ("0::" for
+  # /proc/<pid>/cgroup, "" for journal `_SYSTEMD_CGROUP`).
+  # see: ./profiling.nix
+  # see: ./logs.nix
   serviceNameRules =
     {
       source,
@@ -78,26 +80,26 @@ rec {
     }:
     let
       lit = builtins.toJSON;
-      # Anchored RE2 matching any slice (ex: workload.slice). Captures `<unit>`
-      # or `<template>@` to collapse template instances.
+      # Anchored RE2 matching any slice (e.g. workload.slice); captures
+      # `<unit>` or `<template>@` to collapse template instances.
       unitRegex = builtins.concatStringsSep "" [
         "${prefix}/"
         "(?:[^/]+\\.slice/)+"
         "([^/@]+@?)[^/]*"
         "\\.service(?:/.*)?"
       ];
-      # Path of a user slice + anything below it (sessions, user manager).
+      # Matches a user slice and anything under it (sessions, user manager).
       userSliceRegex =
         uid:
         builtins.concatStringsSep "" [
           "${prefix}/user\\.slice/user-${uid}\\.slice"
           "(?:/.*)?"
         ];
-      # Fixed-uid normal users, for naming user-<uid>.slice.
+      # Fixed-uid normal users get `user-<name>` instead of `user-<uid>`.
       isNamed = user: user.isNormalUser && user.uid != null;
       allUsers = builtins.attrValues config.users.users;
       namedUsers = builtins.filter isNamed allUsers;
-      # Matches the cgroup path, not the `user-<uid>` value: a system unit
+      # Match the cgroup path rather than `service_name` so a system unit
       # literally named `user-<uid>.service` keeps its own name.
       userRule = user: ''
         rule {
@@ -109,16 +111,16 @@ rec {
       '';
     in
     ''
-      // Unit or `<template>@` (collapses instances to bound cardinality).
-      // `user@<uid>.service` overridden below.
+      // System units (template instances collapse to <template>@ to bound
+      // cardinality). user@<uid>.service is overridden below.
       rule {
         source_labels = [${lit source}]
         regex         = ${lit unitRegex}
         target_label  = "service_name"
       }
 
-      // User sessions + managers -> user-<uid> (overrides user@ above),
-      // then user-<name> for fixed-uid normal users.
+      // User sessions and managers -> user-<uid>, then user-<name> for
+      // fixed-uid normal users.
       rule {
         source_labels = [${lit source}]
         regex         = ${lit (userSliceRegex "([0-9]+)")}
@@ -134,7 +136,7 @@ rec {
         replacement   = "systemd"
       }
 
-      // Fallback: no or unknown cgroup.
+      // Fallback for missing or unmatched cgroups.
       rule {
         source_labels = ["service_name"]
         regex         = ""

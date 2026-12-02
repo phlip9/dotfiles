@@ -255,8 +255,8 @@ tests:
             exp_annotations:
               summary: "VictoriaLogs not storing logs: read_only"
               description: >-
-                read_only: free disk on / (inserts get 429, shippers retry).
-                Else rows lost: journalctl -u victorialogs -g
+                If read_only, free disk on / (shippers retry 429s).
+                Otherwise rows were dropped: journalctl -u victorialogs -g
                 'skipping|dropping'
 
   # One too-old row at 10m fires at once, for the 15m window. `debug` drops
@@ -292,8 +292,8 @@ tests:
             exp_annotations:
               summary: "VictoriaLogs not storing logs: too_small_timestamp"
               description: >-
-                read_only: free disk on / (inserts get 429, shippers retry).
-                Else rows lost: journalctl -u victorialogs -g
+                If read_only, free disk on / (shippers retry 429s).
+                Otherwise rows were dropped: journalctl -u victorialogs -g
                 'skipping|dropping'
       - eval_time: 24m
         groupname: logs
@@ -342,8 +342,8 @@ tests:
             exp_annotations:
               summary: "VictoriaLogs not storing logs: read_only"
               description: >-
-                read_only: free disk on / (inserts get 429, shippers retry).
-                Else rows lost: journalctl -u victorialogs -g
+                If read_only, free disk on / (shippers retry 429s).
+                Otherwise rows were dropped: journalctl -u victorialogs -g
                 'skipping|dropping'
 
   # The sparse + stopped series alone (no steady series): never fires, e.g.
@@ -415,8 +415,8 @@ tests:
             exp_annotations:
               summary: "VictoriaLogs not storing logs: read_only"
               description: >-
-                read_only: free disk on / (inserts get 429, shippers retry).
-                Else rows lost: journalctl -u victorialogs -g
+                If read_only, free disk on / (shippers retry 429s).
+                Otherwise rows were dropped: journalctl -u victorialogs -g
                 'skipping|dropping'
           - exp_labels:
               severity: warn
@@ -425,8 +425,8 @@ tests:
             exp_annotations:
               summary: "VictoriaLogs not storing logs: too_many_fields"
               description: >-
-                read_only: free disk on / (inserts get 429, shippers retry).
-                Else rows lost: journalctl -u victorialogs -g
+                If read_only, free disk on / (shippers retry 429s).
+                Otherwise rows were dropped: journalctl -u victorialogs -g
                 'skipping|dropping'
 
   # `job="victorialogs"` from another host (remote writers pick `job`):
@@ -478,10 +478,7 @@ tests:
             exp_annotations:
               summary: Alloy dropped 3 log entries in 15m
               description: >-
-                journalctl -u alloy -g 'dropping data' (HTTP status).
-                Oversized entries are separate signals (not this alert):
-                loki_source_journal_target_parsing_errors_total{error="entry_too_large"},
-                loki_process_dropped_lines_total{reason="too_long"}.
+                journalctl -u alloy -g 'dropping data' (check HTTP status)
       - eval_time: 24m
         groupname: logs
         alertname: LogsDropped
@@ -510,10 +507,7 @@ tests:
             exp_annotations:
               summary: Alloy dropped 2 log entries in 15m
               description: >-
-                journalctl -u alloy -g 'dropping data' (HTTP status).
-                Oversized entries are separate signals (not this alert):
-                loki_source_journal_target_parsing_errors_total{error="entry_too_large"},
-                loki_process_dropped_lines_total{reason="too_long"}.
+                journalctl -u alloy -g 'dropping data' (check HTTP status)
 
   # Too-long lines are dropped by design, and other hosts aren't alerted.
   # sauna has no write drop series at all (absent = 0).

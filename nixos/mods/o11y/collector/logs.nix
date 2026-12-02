@@ -4,69 +4,50 @@
 #   (system + user-<uid>)  journal -> relabel  (loopback, or `collector.remote`:
 #                          -> drop -> write     HTTPS + basic auth via nginx)
 #
-# Best-effort text storage w/ a read checkpoint. Each journal entry becomes
-# one row:
-# - its journal fields under their own names (JSON line, VL unpacks it):
-#   repeated field names collapse to one value, invalid UTF-8 is replaced,
-#   VL skips empty values
-# - `_msg` = MESSAGE; `_time` = journal receive time (`__REALTIME_TIMESTAMP`)
-# - `level` = PRIORITY 0-7 as emerg..debug (`error`, not `err`), plain
-#   field; sender-supplied like any field; absent for other values
-# - `service_name`: same rules as profiles (./lib.nix `serviceNameRules`)
-#   on `_SYSTEMD_CGROUP`; kernel messages -> `kernel`; no cgroup ->
-#   `journal/unspecified` (short-lived senders journald couldn't resolve)
-# - `host_name`: pinned by the push URL (./lib.nix `logsPush`): this host's
-#   name, or for remote push the server pins the auth username
-# Streams = {host_name, service_name}. Raw `_SYSTEMD_UNIT` and
-# `_SYSTEMD_USER_UNIT` stay plain fields: never labels, since a label and a
-# same-named JSON key would both be stored. journald only allows uppercase
-# field names, so our lowercase names can't collide w/ journal fields.
+# Ships systemd journal entries as JSON lines unpacked by VictoriaLogs.
+# - Streams: `{host_name, service_name}`
+#   - `host_name`: pinned by the push URL (this host locally, auth username
+#     remotely).
+#   - `service_name`: derived from `_SYSTEMD_CGROUP` via `serviceNameRules`
+#     (`kernel` for kernel logs, `journal/unspecified` when no cgroup).
+# - Plain fields: `_msg` (`MESSAGE`), `_time` (`__REALTIME_TIMESTAMP`), `level`
+#   (syslog `PRIORITY` 0-7 as `emerg`..`debug`, using `error` not `err`), plus
+#   all raw journal fields. Repeated journal fields collapse to one value,
+#   invalid UTF-8 is replaced, and VictoriaLogs drops empty values.
+# - `_SYSTEMD_UNIT` and `_SYSTEMD_USER_UNIT` stay in the JSON body rather than
+#   Loki labels so VictoriaLogs does not store them twice. Lowercase field
+#   names cannot collide with journald's uppercase-only fields.
 #
-# Delivery: the journal is the buffer. The source's cursor (positions.yml in
-# the state dir, saved every ~10s + on stop; save errors are only logged)
-# advances on hand-off to `loki.process`, before queueing or delivery.
-# Batching: `batchWait` is an age target the writer checks on a tick
-# (batchWait/10): an idle writer sends a batch ~1.0-1.1s (local) or
-# ~15-16.5s (remote: <= ~4 pushes/min/host) after its first entry, later if
-# busy sending or backing off. The append that would overflow 1 MiB queues
-# the batch at once. Transient push errors retry forever (backoff capped at
-# 30s); backpressure blocks the reader once the default in-memory queue
-# fills. Gaps: on stop the writer sends open batches at once and drains for
-# <= 15s (a backlog or a backoff can use it up), then drops what it still
-# holds (ex: sink down); a crash loses what was handed off up to the last
-# saved cursor (~10s sync, separate from batch age) and replays reads past
-# it as duplicates; on (re)start, reading never begins earlier than `maxAge`
-# ago.
-# Any other 4xx (remote: 401 from a wrong password, 413, 415) drops the batch
-# and counts it in `loki_write_dropped_entries_total`: the entries are lost
-# centrally but stay in the local journal (no automatic re-send).
+# Delivery is best-effort; the local journal is the durable buffer.
+# - The read cursor (`positions.yml`, saved every ~10s and on stop) advances on
+#   hand-off to `loki.process`, before delivery. A crash can drop unpushed
+#   entries up to the saved cursor and replay newer ones; a clean stop drains
+#   for up to 15s before dropping queued batches; startup never reads older
+#   than `maxAge`.
+# - Transient push errors (5xx, 429, network) retry forever (30s max backoff)
+#   and backpressure the reader once the 10 MiB queue fills. Other 4xx (e.g.
+#   401, 413) drop the batch (`loki_write_dropped_entries_total`); entries stay
+#   in the local journal.
 #
-# Size (journald allows 32 MiB entries, 770 MiB from root + coredump):
-# - read (our Alloy patch, caps Go field copies): field values over 256 KiB
-#   are truncated (entry still shipped); an entry whose `NAME=value` fields
-#   exceed 1 MiB after the cut is dropped. The cursor moves past both.
-# - native, NOT capped: libsystemd decompresses a compressed field
-#   (journald compresses fields >= 512 B that shrink) whole into a buffer it
-#   keeps per open journal file until the file closes; v262 ignores
-#   `sd_journal_set_data_threshold` here. Writer-side cap: 32 MiB per entry
-#   from ordinary senders, and one journal file (128 MiB w/ sauna's
-#   `SystemMaxUse=1G`). Worst realistic case: hostile or buggy local input
-#   OOM-restarts the shared unit once; no loop, since a restart resumes past
-#   earlier entries and doesn't rebuild their buffers.
-# - line: JSON lines over 1 MiB (ex: escape-heavy binary, incl. truncated
-#   entries) are dropped before the write queue, so queue, batches, and
-#   protobuf + snappy buffers stay bounded.
-# Dropped entries stay in the local journal.
+# Size limits protect Alloy and VictoriaLogs (dropped entries remain in the
+# local journal and the cursor moves past them):
+# - Read-side (our Alloy patch): fields > 256 KiB are truncated; entries
+#   exceeding 1 MiB after truncation are dropped.
+# - Line-side (`loki.process`): JSON lines > 1 MiB (e.g. escape-heavy data)
+#   are dropped before queueing, staying under VL's 2 MiB silent drop limit.
+# - Native caveat: libsystemd decompresses compressed fields whole into a
+#   per-file buffer (ignoring `sd_journal_set_data_threshold` in v262). Worst
+#   case, a huge local entry OOM-restarts Alloy once without looping (restart
+#   resumes past it).
 #
-# Local mode: `After=victorialogs.service` reverses the stop order only when
-# both stop jobs are in one transaction (shutdown, a joint `systemctl stop`):
-# then Alloy drains first. `switch-to-configuration` queues separate stop
-# jobs, so a deploy restarting both may stop VL first and lose Alloy's last
-# ~1s batch. No other coupling: the profiler keeps running when VL restarts
-# or fails. Remote mode: no ordering, no network-online dependency; Alloy
-# starts offline and retries (any IP allowed for DNS, like profiles).
+# Ordering: local mode sets `After=victorialogs.service` (no Requires/BindsTo)
+# so Alloy drains first on shutdown without coupling the profiler to VL
+# restarts. `switch-to-configuration` stops units separately, so a deploy
+# restarting both may drop the last ~1s batch. Remote mode has no unit ordering
+# or `network-online` dependency; Alloy starts offline and retries.
 #
 # see: ./alloy.nix
+# see: ./lib.nix
 # see: ../server/logs.nix
 # see: ../server/ingest.nix
 # see: doc/o11y/README.md
@@ -93,21 +74,20 @@ let
 
   writeLabel = if isLocal then "local" else "remote";
 
-  # Under VL's per-row limit: VL drops rows whose estimated JSON size
-  # (unescaped names + values + ~6 B per field) exceeds 2 MiB, yet answers
-  # 204. The JSON-escaped line is never shorter than that estimate.
+  # Below VictoriaLogs's 2 MiB per-row limit (VL silently drops larger rows
+  # and still returns 204). A JSON-escaped line is always >= VL's estimate.
   # see: <VictoriaLogs>/lib/logstorage/log_rows.go `EstimatedJSONRowLen`
   maxLineSize = "1MiB";
-  # Read bounds (see header). Field: ~45x sauna's largest MESSAGE (5.7 KB
-  # over 3 days). Entry: the line limit; JSON quoting + escapes only grow
-  # it, so the line drop still catches escape-heavy entries.
+  # Read-side caps in our Alloy patch. 256 KiB is ~45x sauna's largest
+  # observed MESSAGE (5.7 KB over 3 days). Escape-heavy entries that grow
+  # past 1 MiB after JSON encoding are still caught by `maxLineSize`.
   # see: nixos/pkgs/grafana-alloy/journal-bound-entries.patch
   maxFieldSize = "256KiB";
   maxEntrySize = "1MiB";
 
-  # PRIORITY value (syslog 0-7) -> `level`. Not Alloy's
-  # `__journal_priority_keyword`: a sender's PRIORITY_KEYWORD field lands
-  # in the same label.
+  # Map syslog PRIORITY (0-7) to `level`. Avoid Alloy's built-in
+  # `__journal_priority_keyword`, which collides with a sender-supplied
+  # PRIORITY_KEYWORD field.
   levels = [
     "emerg"
     "alert"
@@ -126,8 +106,8 @@ let
       replacement   = ${alloyLit level}
     }
   '';
-  # Remote: no query; the ingest location replaces it (`host_name` = auth
-  # username).
+  # Remote push omits the query string; nginx ingest injects it with the
+  # authenticated username as `host_name`.
   writeUrl =
     if isLocal then
       lib.concatStrings [
@@ -146,7 +126,7 @@ let
     // Host journal shipping (nixos/mods/o11y/collector/logs.nix).
     // journal (read bounds) -> relabel -> loki.process (size) -> loki.write
 
-    // Loki labels per entry; all journal fields ride in the JSON line.
+    // Set Loki labels; all journal fields are shipped in the JSON line.
     loki.relabel "journal" {
       forward_to = []
 
@@ -161,34 +141,33 @@ let
     ${serviceNameRules {
       source = "__journal__systemd_cgroup";
       prefix = "";
-      # Sender exited before journald read its cgroup (ex: `logger`,
-      # oneshot stdout), or a cgroup outside any unit.
+      # Senders that exited before journald read their cgroup (e.g. `logger`,
+      # oneshot stdout), or cgroups outside any unit.
       fallback = "journal/unspecified";
     }}
 
-      // Anchored: any other PRIORITY value -> no `level`.
+      // Anchored regex: out-of-range PRIORITY values leave `level` unset.
     ${lib.concatStrings (lib.imap0 levelRule levels)}
     }
 
-    // System + per-user journal files (default: no path, local only).
-    // The component id is the cursor key: keep it stable.
+    // Reads local system and per-user journals. Keep the component id ("host")
+    // stable: it is the key for the saved cursor.
     loki.source.journal "host" {
       forward_to     = [loki.process.journal.receiver]
       relabel_rules  = loki.relabel.journal.rules
-      // Line = JSON object of all journal fields (incl. MESSAGE), so
-      // entries w/o MESSAGE ship too.
+      // Emit all journal fields (including MESSAGE) as JSON so message-less
+      // entries still ship.
       format_as_json = true
       max_age        = ${alloyLit cfgL.maxAge}
-      // Our patch: truncate longer values
-      // (`loki_source_journal_target_truncated_entries_total`), drop larger
-      // entries (`..._parsing_errors_total{error="entry_too_large"}`).
+      // Patched read bounds: oversized fields truncate
+      // (`loki_source_journal_target_truncated_entries_total`), oversized
+      // entries drop (`..._parsing_errors_total{error="entry_too_large"}`).
       max_field_size = ${alloyLit maxFieldSize}
       max_entry_size = ${alloyLit maxEntrySize}
     }
 
-    // Drop + count (`loki_process_dropped_lines_total{reason="too_long"}`)
-    // oversized lines; they stay in the local journal and the cursor moves
-    // past them. Doesn't change kept entries.
+    // Drop oversized JSON lines before queueing
+    // (`loki_process_dropped_lines_total{reason="too_long"}`).
     loki.process "journal" {
       forward_to = [loki.write.${writeLabel}.receiver]
 
@@ -198,21 +177,20 @@ let
       }
     }
 
-    // Default queue (10 MiB, blocks when full); changing it or enabling the
-    // WAL needs `--stability.level=experimental`.
+    // Uses the default 10 MiB blocking queue (customizing it or enabling WAL
+    // requires `--stability.level=experimental`).
     loki.write ${alloyLit writeLabel} {
       endpoint {
         url = ${alloyLit writeUrl}
-        // Send a batch this long after its first entry, or once full.
+        // Flush a batch this long after its first entry, or once it hits 1 MiB.
         batch_wait = ${alloyLit cfgL.batchWait}
     ${cfgA.remoteAuth}
     ${lib.optionalString (!isLocal) ''
-      // A redirect must not replay the batch (+ auth) elsewhere; any 3xx
-      // then drops the batch (not retried).
+      // Never follow redirects (would leak basic auth); 3xx drops the batch.
       follow_redirects = false
     ''}
-        // Retry 5xx, 429, and transport errors forever (other 4xx drop the
-        // batch). Default caps backoff at 5m; 30s recovers faster.
+        // Retry transient errors (5xx, 429, network) forever, capped at 30s
+        // (default 5m).
         max_backoff_retries = 0
         max_backoff_period  = "30s"
       }
@@ -224,35 +202,31 @@ in
     enable = lib.mkEnableOption "host journal shipping (Alloy -> VictoriaLogs)";
 
     maxAge = lib.mkOption {
-      # Positive only: Alloy treats a zero duration as "no cutoff".
+      # Positive only: Alloy treats 0 as no cutoff.
       type = lib.types.strMatching "^[1-9][0-9]*(s|m|h)$";
       default = "12h";
       example = "24h";
       description = ''
-        Oldest journal entry read when Alloy (re)starts: w/o a saved cursor,
-        or if the entry after the saved cursor is older, reading starts at
-        now minus this. A running Alloy catches up past it while the journal
-        holds the entries.
+        Maximum age of journal entries read on Alloy startup. Applies when no
+        saved cursor exists or the cursor is older than this window; a running
+        instance still catches up past it while the journal retains the
+        entries.
       '';
     };
 
     batchWait = lib.mkOption {
-      # Positive only: zero sends every ~10ms writer tick.
+      # Positive only: 0 pushes on every ~10ms writer tick.
       type = lib.types.strMatching "^[1-9][0-9]*(ms|s|m)$";
-      # Remote: one HTTPS push (TLS, crypt password check) per batch, like
-      # the 15s profile pushes. Local: loopback is free; keeps the server's
-      # own logs near-real-time for incident debugging and live tail.
+      # Local loopback pushes are cheap, so default to 1s for near-real-time
+      # debugging. Remote pushes incur HTTPS + auth overhead, so batch to 15s
+      # (matching profile pushes).
       default = if isLocal then "1s" else "15s";
       defaultText = lib.literalExpression ''
         if collector.remote == null then "1s" else "15s"
       '';
       description = ''
-        Age target for a log batch in memory (`loki.write` `batch_wait`),
-        checked on a batchWait/10 tick: an idle writer pushes a batch
-        ~1.0-1.1x this after its first entry; an append that would overflow
-        1 MiB queues it at once; a clean stop flushes it. Entries waiting
-        here were handed off: a crash loses those the last saved cursor
-        (~10s sync) already covers.
+        Maximum time `loki.write` holds a log batch before pushing (batches
+        also flush immediately at 1 MiB or on clean stop).
       '';
     };
   };
@@ -267,8 +241,8 @@ in
         '';
       }
       {
-        # Else `extra_fields=host_name=` is a permanent 400 from VL. Remote
-        # mode pins the (nonempty) auth username instead.
+        # Empty `host_name` causes permanent 400s from VictoriaLogs. Remote
+        # mode uses the non-empty auth username instead.
         assertion = !isLocal || config.networking.hostName != "";
         message = ''
           phlip9-o11y: collector.logs.enable needs networking.hostName.
@@ -279,11 +253,11 @@ in
     services.phlip9-o11y.collector.alloy.pipelines.logs = alloyConfig;
 
     systemd.services.alloy = {
-      # Ordering only (see header): no Requires/BindsTo.
+      # Drain Alloy before VictoriaLogs on shutdown without coupling restarts.
       after = lib.mkIf isLocal [ "victorialogs.service" ];
 
-      # Group read access to system + user-<uid> journal files. Merges w/
-      # ./alloy.nix's `mkForce [ ]` (same priority).
+      # Read access to system and per-user journals. Uses mkForce to merge
+      # with ./alloy.nix's `mkForce [ ]` at the same priority.
       serviceConfig.SupplementaryGroups = lib.mkForce [ "systemd-journal" ];
     };
   };

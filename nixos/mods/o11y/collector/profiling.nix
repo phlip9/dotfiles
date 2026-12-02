@@ -2,9 +2,9 @@
 #
 #   Alloy (on/off-CPU eBPF) --push--> Pyroscope (local or `collector.remote`)
 #
-# Samples + symbolizes all host processes (labeled by systemd unit; kernel
-# threads as `kernel`). Runs in the shared Alloy unit (./alloy.nix) as
-# non-root `alloy` user w/ ambient caps.
+# Samples and symbolizes all host processes, labeled by systemd unit (kernel
+# threads as `kernel`). Runs in the shared Alloy unit as the non-root `alloy`
+# user with ambient capabilities.
 #
 # see: ./alloy.nix
 # see: ../server/pyroscope.nix
@@ -58,14 +58,14 @@ let
       }
     }
 
-    // Map cgroup -> service_name, exe -> basename (non-`__` labels exported).
+    // Map cgroup -> service_name and exe -> basename (non-__ labels export).
     discovery.relabel "units" {
       targets = discovery.process.all.targets
 
     ${serviceNameRules {
       source = "__meta_process_cgroup_path";
       prefix = "0::";
-      # Scopes, machine.slice; matches the targets_only=false default.
+      # Fallback for scopes, machine.slice, etc.; matches targets_only=false.
       fallback = "ebpf/unspecified";
     }}
 
@@ -78,7 +78,7 @@ let
       }
     }
 
-    // Kernel threads (no exe, skipped above; live in root cgroup 0::/).
+    // Kernel threads have no exe (skipped above) and live in root cgroup 0::/.
     discovery.process "kernel" {
       refresh_interval = ${alloyLit cfgP.refreshInterval}
 
@@ -109,52 +109,55 @@ let
     }
 
     pyroscope.ebpf "host" {
-      // Last target per pid wins ("units" overrides "kernel").
+      // Last target per pid wins, so "units" overrides "kernel".
       targets = array.concat(
         discovery.relabel.kernel.output,
         discovery.relabel.units.output,
       )
       forward_to = [pyroscope.write.${writeLabel}.receiver]
 
-      // Undocumented flag. false profiles undiscovered short-lived procs as
-      // `ebpf/unspecified`; exited procs keep targets 2 intervals (our patch).
+      // Undocumented flag: false profiles short-lived processes as
+      // `ebpf/unspecified`; exited procs keep targets for 2 intervals
+      // (our patch).
       targets_only = false
 
       sample_rate       = ${toString cfgP.sampleRate}
       collect_interval  = ${alloyLit cfgP.collectInterval}
       off_cpu_threshold = ${alloyLit cfgP.offCpuThreshold}
 
-      // Drop pid label to avoid high cardinality (nix builds).
+      // Drop pid label to avoid high cardinality (e.g. nix builds).
       pid_label = false
-      // Our patch (nixos/pkgs/grafana-alloy).
+      // Patched flag (nixos/pkgs/grafana-alloy).
       per_pid_profile = ${lib.boolToString cfgP.perPidProfile}
-      // Strip C++/Rust params + template args (merges overloads).
+      // Strip C++/Rust params and template args to merge overloads.
       demangle = "simplified"
 
       ${lib.optionalString cfgP.testHooks ''
-        // Patched test-only endpoints.
+        // Patched test-only HTTP endpoints.
         test_hooks = true
       ''}
 
-      // Default /tmp/symb-cache is lost on restart (PrivateTmp).
+      // Persist symbol cache across restarts (default /tmp/symb-cache is lost
+      // to PrivateTmp).
       symb_cache_path = "/var/cache/alloy/symb-cache"
-      // Default true tries to pin /sys/fs/bpf/otel (root 0700 -> WARN); unused.
+      // Unused; default true tries to pin /sys/fs/bpf/otel (root 0700 -> WARN).
       obi_process_context_enabled = false
     }
 
-    // Sync batched push per interval (our patch); no queue so slow pushes
-    // don't stack. Partial ingest on failure means retries duplicate stored
-    // series, so only retry likely-empty failures.
+    // Synchronous batched push per interval (our patch) with no queue so slow
+    // pushes don't pile up. Pyroscope can partially ingest a failed request, so
+    // only retry failures unlikely to have stored data.
     pyroscope.write ${alloyLit writeLabel} {
       endpoint {
         url = ${alloyLit writeUrl}
     ${cfgA.remoteAuth}
-        // Whole interval for first attempt so client timeouts aren't retried
-        // (timed-out push may still be stored).
+        // Give the first attempt the full interval so timed-out pushes (which
+        // may still have been stored) aren't retried.
         remote_timeout = ${alloyLit cfgP.collectInterval}
-        // Don't retry Connect ResourceExhausted (other series already stored).
+        // Skip retrying Connect ResourceExhausted (other series in the batch
+        // may already be stored).
         retry_on_http_429 = false
-        // Retry transient errors (restart, 5xx) up to 3x w/in the interval.
+        // Retry transient errors (5xx, restarts) up to 3x within the interval.
         max_backoff_retries = 3
         min_backoff_period  = "1s"
         max_backoff_period  = "4s"
@@ -168,17 +171,17 @@ let
   pyroscopeAddr =
     "${cfgPyroSrv.http_listen_address}:" + toString cfgPyroSrv.http_listen_port;
 
-  # Minimal non-root caps (tested in VM; CAP_SYS_RESOURCE omitted via
-  # LimitMEMLOCK=infinity).
-  # BPF + PERFMON + SYS_PTRACE can read any memory (~root-equivalent);
-  # non-root only adds FS/syscall/ns confinement.
+  # Minimal non-root caps for eBPF profiling (CAP_SYS_RESOURCE is replaced by
+  # LimitMEMLOCK=infinity). Note that BPF + PERFMON + SYS_PTRACE can read
+  # arbitrary memory (~root-equivalent); running non-root still adds FS,
+  # syscall, and namespace confinement.
   alloyCaps = [
-    "CAP_BPF" # load BPF progs + maps (fatal w/o)
-    "CAP_PERFMON" # perf events, tracepoints, kprobes (fatal w/o)
+    "CAP_BPF" # load BPF progs + maps (fatal without)
+    "CAP_PERFMON" # perf events, tracepoints, kprobes (fatal without)
     "CAP_SYS_PTRACE" # /proc/<pid>/{exe,maps,root}, process_vm_readv
-    "CAP_CHECKPOINT_RESTORE" # /proc/<pid>/map_files (else SILENT [unknown])
-    "CAP_DAC_READ_SEARCH" # tracefs + map_files (else SILENT [unknown])
-    "CAP_SYSLOG" # /proc/kallsyms w/ kptr_restrict=1 (fatal w/o)
+    "CAP_CHECKPOINT_RESTORE" # /proc/<pid>/map_files (else silent [unknown])
+    "CAP_DAC_READ_SEARCH" # tracefs + map_files (else silent [unknown])
+    "CAP_SYSLOG" # /proc/kallsyms with kptr_restrict=1 (fatal without)
   ];
 in
 {
@@ -188,31 +191,36 @@ in
     sampleRate = lib.mkOption {
       type = lib.types.ints.positive;
       default = 49;
-      description = "On-CPU samples/sec/CPU (odd to avoid lockstep aliasing).";
+      description = ''
+        On-CPU samples per second per CPU (odd to avoid lockstep aliasing).
+      '';
     };
 
     offCpuThreshold = lib.mkOption {
       type = lib.types.numbers.between 0 1;
       default = 0.02;
       description = ''
-        Probability to sample blocked thread stacks (weighted by block time).
-        0 = off. CPU cost scales w/ context switch rate.
+        Probability (0 to 1) of sampling blocked thread stacks, weighted by
+        block time. Set to 0 to disable; CPU cost scales with context switch
+        rate.
       '';
     };
 
     collectInterval = lib.mkOption {
       type = lib.types.str;
       default = "15s";
-      description = "Profile build + push interval (also per-push deadline).";
+      description = ''
+        Profile collection and push interval (also the per-push timeout).
+      '';
     };
 
     perPidProfile = lib.mkOption {
       type = lib.types.bool;
       default = false;
       description = ''
-        Push 1 profile per (labels, pid) like upstream instead of merging per
-        labels (Pyroscope merges them anyway). False avoids ~600-850 short-lived
-        nix-build series per 15s on sauna.
+        Push one profile per (labels, pid) like upstream instead of merging by
+        labels. Pyroscope merges them on ingest anyway; false avoids ~600-850
+        short-lived nix-build series per 15s on sauna.
       '';
     };
 
@@ -220,18 +228,19 @@ in
       type = lib.types.str;
       default = "2s";
       description = ''
-        /proc rescan interval for unit labels. Unseen procs land in
-        `ebpf/unspecified` (~28% @ 10s, ~5% @ 2s, ~2.5% @ 1s on sauna nix
-        builds; ~1.5ms/scan).
+        How often to rescan /proc for unit labels (~1.5ms/scan). Unseen
+        processes land in `ebpf/unspecified` (~28% at 10s, ~5% at 2s, ~2.5%
+        at 1s during sauna nix builds).
       '';
     };
 
-    # Keep in sync w/ nixos/sauna/grafana/profiling.json (`host=~"$instance"`).
+    # Keep in sync with `host=~"$instance"` in Grafana dashboards.
+    # see: nixos/sauna/grafana/profiling.json
     hostLabel = lib.mkOption {
       type = lib.types.str;
       default = config.networking.hostName;
       defaultText = lib.literalExpression "config.networking.hostName";
-      description = "`host` label on every profile.";
+      description = "`host` label attached to every profile.";
     };
 
     testHooks = lib.mkOption {
@@ -239,8 +248,9 @@ in
       default = false;
       internal = true;
       description = ''
-        Tests only (patched). Exposes `/api/v0/component/pyroscope.ebpf.host/`
-        flush/hold/inspect endpoints (no auth; held flush stalls profiling).
+        Expose unauthenticated test-only flush/hold/inspect endpoints under
+        `/api/v0/component/pyroscope.ebpf.host/` (our Alloy patch). Holding a
+        flush stalls profiling.
       '';
     };
   };
@@ -258,34 +268,35 @@ in
 
     services.phlip9-o11y.collector.alloy.pipelines.profiling = alloyConfig;
 
-    # Profiler-only privileges + sandbox exceptions on the shared unit.
+    # Profiler-only privileges and sandbox exceptions on the shared Alloy unit.
     systemd.services.alloy.serviceConfig = {
       AmbientCapabilities = alloyCaps;
       CapabilityBoundingSet = alloyCaps;
-      # Engine raises RLIMIT_MEMLOCK for BPF maps; replaces CAP_SYS_RESOURCE.
+      # Needed to raise RLIMIT_MEMLOCK for BPF maps without CAP_SYS_RESOURCE.
       LimitMEMLOCK = "infinity";
 
-      # Symbol cache (symb_cache_path).
+      # Persistent symbol cache (`symb_cache_path`).
       CacheDirectory = "alloy";
       CacheDirectoryMode = "0700";
 
-      # Must stay false or /proc/kallsyms is masked w/ 0000 (fatal).
-      # Also breaks w/ ProtectKernelLogs (drops CAP_SYSLOG), ProcSubset=pid
-      # (hides kallsyms), PrivateUsers (userns-scoped caps);
-      # ProtectProc=invisible is a no-op w/ CAP_SYS_PTRACE.
+      # Required for /proc/kallsyms: ProtectKernelLogs drops CAP_SYSLOG and
+      # ProtectKernelTunables masks kallsyms with 0000 (both fatal).
+      # ProcSubset=pid (hides kallsyms) and PrivateUsers (userns-scoped caps)
+      # also break profiling; ProtectProc=invisible is a no-op with
+      # CAP_SYS_PTRACE.
       ProtectKernelLogs = false;
       ProtectKernelTunables = false;
       RestrictAddressFamilies = [
-        # kobject uevents for module (un)load (else WARN + stale module syms).
+        # Receive kobject uevents on module load/unload (avoids stale syms).
         "AF_NETLINK"
       ];
-      # Drop @privileged first, then re-add bpf + perf_event_open.
+      # Drop @privileged first, then re-allow bpf and perf_event_open.
       SystemCallFilter = [
         "@system-service"
         "~@privileged"
         "bpf perf_event_open"
       ];
-      # Return EPERM so a failed tracefs mount(2) won't SIGSYS-kill Alloy.
+      # Return EPERM instead of SIGSYS if Alloy attempts a tracefs mount(2).
       SystemCallErrorNumber = "EPERM";
     };
   };

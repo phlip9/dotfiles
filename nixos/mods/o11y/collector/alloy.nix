@@ -1,16 +1,15 @@
-# o11y collector: the shared Grafana Alloy unit that runs every Alloy
-# pipeline on this host.
+# o11y collector: shared Grafana Alloy unit for all Alloy pipelines on a host.
 #
 #   ./profiling.nix (eBPF profiler) --+
 #                                     +--> one Alloy process --push--> sinks
 #   ./logs.nix (journal shipper) -----+
 #
-# Pipelines contribute config fragments (`collector.alloy.pipelines`) plus
-# their own unit deltas (caps, sandbox exceptions). This file owns what they
-# share: package, config assembly + build-time validation, static `alloy`
-# user, memory caps, baseline hardening, remote credential, and the `alloy`
-# self-metrics scrape job (incl. `pyroscope_*` / `loki_*` pipeline metrics).
-# Alloy runs iff some pipeline is enabled; each works alone.
+# Pipelines register config fragments (`collector.alloy.pipelines`) and their
+# own unit overrides (caps, sandbox relaxations, groups). This module owns the
+# shared unit: package, config assembly and build-time validation, static
+# `alloy` user, memory limits, baseline hardening, remote auth credential, and
+# the `alloy` self-metrics scrape job. Alloy starts only when at least one
+# pipeline is enabled.
 #
 # see: doc/o11y/README.md
 {
@@ -31,8 +30,9 @@ let
   cfgRemote = cfgC.remote;
   isLocal = cfgRemote == null;
 
-  # Explicit list, not `pipelines != { }`: fragments read `users.users`,
-  # which this module defines (infinite recursion).
+  # Check pipeline flags explicitly rather than `pipelines != { }`: fragments
+  # read `users.users`, which this module defines (would cause infinite
+  # recursion).
   anyPipeline = cfgC.profiling.enable || cfgC.logs.enable;
 
   passwordCredential = "o11y-remote-password";
@@ -41,7 +41,7 @@ let
   # Alloy string/number literals follow JSON escaping.
   alloyLit = builtins.toJSON;
 
-  # Format + build-time validate w/ same Alloy binary (no BPF loaded).
+  # Format and validate at build time with the same Alloy binary (loads no BPF).
   alloyConfigFile =
     pkgs.runCommand "config.alloy"
       {
@@ -60,7 +60,9 @@ in
     listenAddress = lib.mkOption {
       type = lib.types.str;
       default = "127.0.0.1:12345";
-      description = "Loopback HTTP addr (/metrics, /-/ready, UI; no auth).";
+      description = ''
+        Loopback HTTP address for Alloy (/metrics, /-/ready, UI; no auth).
+      '';
     };
 
     pipelines = lib.mkOption {
@@ -68,15 +70,15 @@ in
       default = { };
       internal = true;
       description = ''
-        Alloy config fragments keyed by pipeline, concatenated in name order
-        into one config file.
+        Alloy config fragments keyed by pipeline name, concatenated in name
+        order into one config file.
       '';
     };
 
     remoteAuth = lib.mkOption {
       type = lib.types.lines;
       default = lib.optionalString (!isLocal) ''
-        // Systemd credential (re-read per req, trimmed). 401 isn't retried.
+        // Systemd credential (re-read per request, trimmed); 401 isn't retried.
         basic_auth {
           username      = ${alloyLit cfgRemote.username}
           password_file = sys.env("CREDENTIALS_DIRECTORY") + ${passwordPath}
@@ -85,7 +87,7 @@ in
       readOnly = true;
       internal = true;
       description = ''
-        Alloy `basic_auth` block for remote push endpoints ("" if local).
+        Alloy `basic_auth` block for remote push endpoints (empty when local).
       '';
     };
   };
@@ -100,18 +102,18 @@ in
       package = phlipPkgsNixos.grafana-alloy;
       extraFlags = [
         "--server.http.listen-addr=${cfgA.listenAddress}"
-        # No telemetry to grafana.com.
+        # Disable telemetry to grafana.com.
         "--disable-reporting"
       ];
     };
 
-    # Default configPath loads /etc/alloy/*.alloy.
+    # Upstream default configPath loads /etc/alloy/*.alloy.
     environment.etc."alloy/config.alloy" = {
       source = alloyConfigFile;
     };
 
-    # Static user instead of DynamicUser: stable ownership of the symb-cache
-    # + journal cursor (state dir).
+    # Static user instead of DynamicUser so symbol cache and journal cursor
+    # ownership stays stable across restarts.
     users.users.alloy = {
       isSystemUser = true;
       group = "alloy";
@@ -119,47 +121,49 @@ in
     users.groups.alloy = { };
 
     systemd.services.alloy = {
-      # Restart rather than SIGHUP on config change; pyroscope.ebpf only
-      # reloads targets + forward_to, all other args are startup-only.
+      # Restart instead of SIGHUP on config changes: pyroscope.ebpf only
+      # reloads targets and forward_to; all other args are startup-only.
       restartTriggers = [ alloyConfigFile ];
       reloadTriggers = lib.mkForce [ ];
 
-      # Runaway guard (system.slice has no oomd/cap). Peaked at 1.4 GB on
-      # sauna CI bursts (+ BPF maps). Omit MemoryHigh to OOM-kill fast rather
-      # than crawl. Soft GC limit at 75% of MemoryMax (overrides Alloy's 90%).
+      # Guard against runaway memory (system.slice has no oomd or cap). Peaked
+      # at 1.4 GB during sauna CI bursts (+ BPF maps). Omit MemoryHigh to
+      # OOM-kill fast rather than thrash; soft GC limit at 75% of MemoryMax
+      # (overrides Alloy's 90% default).
       environment.GOMEMLIMIT = "1500MiB";
 
       serviceConfig = {
         DynamicUser = lib.mkForce false;
         User = "alloy";
         Group = "alloy";
-        # Drop module's systemd-journal group; ./logs.nix re-adds it.
+        # Drop upstream's systemd-journal group; ./logs.nix re-adds it.
         SupplementaryGroups = lib.mkForce [ ];
 
-        # No caps unless a pipeline needs them (./profiling.nix).
+        # Drop all caps unless a pipeline (e.g. ./profiling.nix) adds them.
         CapabilityBoundingSet = lib.mkDefault [ "" ];
 
-        # Remote basic auth password (toString prevents store copy).
+        # Remote basic auth password (`toString` avoids copying into store).
         LoadCredential = lib.mkIf (!isLocal) [
           "${passwordCredential}:${toString cfgRemote.passwordFile}"
         ];
 
-        # Hardening (VM-tested w/ eBPF profiling). Pipelines relax it.
+        # Baseline hardening (VM-tested with eBPF profiling); pipelines relax
+        # individual settings as needed.
         DevicePolicy = "closed";
-        # Allow any IP for remote DNS; next push retries w/o network-online.
+        # Remote mode allows any IP for DNS; pushes retry w/o network-online.
         IPAddressAllow = lib.mkIf isLocal [ "localhost" ];
         IPAddressDeny = lib.mkIf isLocal [ "any" ];
         LockPersonality = true;
         MemoryDenyWriteExecute = true;
-        # See GOMEMLIMIT note above.
+        # See GOMEMLIMIT above.
         MemoryMax = "2G";
         MemorySwapMax = "512M";
-        # Ambient caps still apply after exec.
+        # Ambient capabilities still apply across exec.
         NoNewPrivileges = true;
         PrivateDevices = true;
         PrivateTmp = true;
         ProtectClock = true;
-        # cgroup paths come from /proc/<pid>/cgroup.
+        # Cgroup paths come from /proc/<pid>/cgroup, not /sys/fs/cgroup.
         ProtectControlGroups = true;
         ProtectHome = true;
         ProtectHostname = true;
