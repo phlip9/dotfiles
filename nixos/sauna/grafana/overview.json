@@ -142,6 +142,80 @@
     "description": "Incident overview: service status, alerts, host + per-unit resources, key signals per area. Start here.",
     "editable": true,
     "elements": {
+      "logs-errors": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "victorialogs"
+                      },
+                      "group": "victoriametrics-logs-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "expr": "{host_name=\"$instance\"} level:in(emerg,alert,crit,error) | fields _time, _stream, _stream_id, level, service_name, _SYSTEMD_UNIT, _SYSTEMD_USER_UNIT, SYSLOG_IDENTIFIER, _PID, _msg",
+                        "maxLines": 100,
+                        "queryType": "instant"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "Newest 100 error-level journal entries (emerg, alert, crit, error). Panel link: the Logs dashboard w/ these levels.",
+          "id": 31,
+          "links": [
+            {
+              "title": "Logs: error-level",
+              "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-level=emerg\u0026var-level=alert\u0026var-level=crit\u0026var-level=error"
+            }
+          ],
+          "title": "Recent error-level log entries",
+          "vizConfig": {
+            "group": "logs",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+              },
+              "options": {
+                "dedupStrategy": "none",
+                "displayedFields": [
+                  "service_name",
+                  "___LOG_LINE_BODY___"
+                ],
+                "enableInfiniteScrolling": false,
+                "enableLogDetails": true,
+                "prettifyLogMessage": false,
+                "showCommonLabels": false,
+                "showControls": false,
+                "showFieldSelector": false,
+                "showLabels": false,
+                "showLevel": true,
+                "showTime": true,
+                "sortOrder": "Descending",
+                "timestampResolution": "ms",
+                "unwrappedColumns": false,
+                "wrapLogMessage": true
+              }
+            },
+            "version": "13.3.1"
+          }
+        }
+      },
       "stat-cert-days": {
         "kind": "Panel",
         "spec": {
@@ -4386,6 +4460,127 @@
           }
         }
       },
+      "ts-log-errors": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "victorialogs"
+                      },
+                      "group": "victoriametrics-logs-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "expr": "{host_name=\"$instance\"} level:in(emerg,alert,crit,error) | stats by (service_name) count() entries",
+                        "legendFormat": "{{service_name}}",
+                        "queryType": "statsRange"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {
+                "interval": "15m",
+                "maxDataPoints": 200
+              },
+              "transformations": []
+            }
+          },
+          "description": "Journal entries w/ level emerg, alert, crit, or error per 15m+, by unit. Usually sparse, few units; nginx logs upstream connect errors while a backend restarts.",
+          "id": 30,
+          "links": [
+            {
+              "title": "Logs: error-level",
+              "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-level=emerg\u0026var-level=alert\u0026var-level=crit\u0026var-level=error"
+            }
+          ],
+          "title": "Error-level log entries by unit",
+          "vizConfig": {
+            "group": "timeseries",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "auto",
+                    "barAlignment": 1,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "bars",
+                    "fillOpacity": 80,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 6,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "never",
+                    "showValues": false,
+                    "spanNulls": false,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "normal"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "min": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      }
+                    ]
+                  },
+                  "unit": "short"
+                },
+                "overrides": []
+              },
+              "options": {
+                "legend": {
+                  "calcs": [
+                    "sum"
+                  ],
+                  "displayMode": "table",
+                  "placement": "right",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": true,
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              }
+            },
+            "version": "13.3.1"
+          }
+        }
+      },
       "ts-nginx-conns": {
         "kind": "Panel",
         "spec": {
@@ -6333,6 +6528,46 @@
                 }
               },
               "title": "Status"
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
+              "collapse": false,
+              "layout": {
+                "kind": "GridLayout",
+                "spec": {
+                  "items": [
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "ts-log-errors"
+                        },
+                        "height": 9,
+                        "width": 10,
+                        "x": 0,
+                        "y": 0
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "logs-errors"
+                        },
+                        "height": 9,
+                        "width": 14,
+                        "x": 10,
+                        "y": 0
+                      }
+                    }
+                  ]
+                }
+              },
+              "title": "Logs"
             }
           },
           {
