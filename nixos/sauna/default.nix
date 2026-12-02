@@ -514,6 +514,12 @@
       address = "::";
       openFirewall = true;
       maxInbound = 64;
+      # Self-announce public IPs (IPv6 first). Keep in sync w/ DNS.
+      # see: ops/zone/phlip9.com.nix
+      externalIp = [
+        "2a01:4f9:4a:52de::2"
+        "95.217.195.225"
+      ];
     };
     # Loopback only, for local wallets + tools: no TLS or auth. Grafana has
     # :3000. Turns on the scripthash index for address history.
