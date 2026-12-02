@@ -46,6 +46,9 @@
                         "origin": self.headers.get("Origin"),
                         "human": os.environ.get("AGENT_CENTER_HUMAN_NAME"),
                         "paseo_home": os.environ.get("PASEO_HOME"),
+                        "paseo_daemon": os.environ.get(
+                            "AGENT_CENTER_PASEO_DAEMON"
+                        ),
                         "paseo_web_url": os.environ.get(
                             "AGENT_CENTER_PASEO_WEB_URL"
                         ),
@@ -75,6 +78,9 @@
         uid = 1001;
       };
       systemd.tmpfiles.rules = [ "d /home/alice/paseo 0700 alice users -" ];
+
+      # Unused here (paseo isn't enabled) but read for the daemon URL.
+      services.paseo.listenAddress = "::1";
 
       services.agent-center = {
         enable = true;
@@ -166,6 +172,8 @@
             resp = json.loads(out)
             assert resp["human"] == "Alice", resp
             assert resp["paseo_home"] == "/home/alice/paseo", resp
+            # IPv6 listen address -> bracketed host
+            assert resp["paseo_daemon"] == "ws://[::1]:6767/ws", resp
             assert resp["paseo_web_url"] == "https://paseo.test", resp
 
         with subtest("only alice and nginx reach the listener"):

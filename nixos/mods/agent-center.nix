@@ -190,6 +190,24 @@ in
       '';
     };
 
+    paseoDaemonUrl = lib.mkOption {
+      type = lib.types.str;
+      default =
+        let
+          addr = paseoCfg.listenAddress;
+          host = if lib.hasInfix ":" addr then "[${addr}]" else addr;
+        in
+        "ws://${host}:${toString paseoCfg.port}/ws";
+      defaultText = lib.literalExpression ''
+        "ws://''${services.paseo.listenAddress}:''${services.paseo.port}/ws"
+      '';
+      description = ''
+        Paseo daemon's WebSocket, for the dashboard's chat pane and live
+        agent states. The server authenticates w/ Paseo's local credential
+        in `paseoHome`.
+      '';
+    };
+
     paseoPackage = lib.mkOption {
       type = lib.types.package;
       default = paseoCfg.package;
@@ -249,6 +267,7 @@ in
             AGENT_CENTER_ADDR = cfg.listenAddress;
             AGENT_CENTER_DATA_DIR = "/var/lib/agent-center";
             AGENT_CENTER_PASEO_BIN = lib.getExe' cfg.paseoPackage "paseo";
+            AGENT_CENTER_PASEO_DAEMON = cfg.paseoDaemonUrl;
             PASEO_HOME = cfg.paseoHome;
             HOME = user.home;
           }
