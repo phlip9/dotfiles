@@ -41,7 +41,9 @@ let
   # Units that must stay active. `github-agent-authd.service` is
   # socket-activated and idles inactive, so watch its socket. Missing units
   # emit no series and never fire.
-  # see: nixos/sauna/grafana/overview.json ("Services" tiles, "Status timeline")
+  #
+  # Keep in sync: nixos/sauna/grafana/overview.json "Services" + "Status
+  # timeline" (unit checks of the service tiles).
   watchedUnits = [
     "github-agent-authd.socket"
     "github-webhook.service"
@@ -53,6 +55,7 @@ let
     "postgresql.service"
     "sshd.service"
     "systemd-oomd.service"
+    "victorialogs.service"
     "victoriametrics.service"
   ];
 
