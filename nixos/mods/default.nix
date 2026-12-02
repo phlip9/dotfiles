@@ -13,14 +13,6 @@
       # Silence spurious zfs warning.
       # TODO(phlip9): periodically remove this and see if the issue persists
       boot.zfs.forceImportRoot = false;
-
-      # systemd 262 `user@.service` passes locked CPU/IO pressure watches from
-      # PID 1, causing "Failed to adjust io pressure threshold" on start/reexec.
-      # TODO(phlip9): drop once nixpkgs' systemd has upstream b6cdaf4a3d.
-      systemd.services."user@".serviceConfig = {
-        CPUPressureWatch = "skip";
-        IOPressureWatch = "skip";
-      };
     }
   )
 

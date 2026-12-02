@@ -425,7 +425,7 @@
     phlipPkgsNixos.mcp-grafana
 
     # nvtop
-    pkgs.nvtopPackages.nvidia
+    pkgs.nvtop
 
     # secure boot
     pkgs.sbctl
