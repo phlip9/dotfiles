@@ -28,11 +28,12 @@ let
 
   inherit (import ../collector/lib.nix { inherit config; }) hostTargets;
 
-  # --- limits (provisional, measure in prod) --- #
+  # --- limits --- #
 
-  # Throwaway VL measurement on sauna (2026-11-23): ~3.3 MB/day on disk
-  # (~300 MB per 90d), 314-409 MB burst RSS ingesting 24h of journal (123 MB)
-  # in one request. Steady-state RSS not measured yet.
+  # Measured on sauna (2026-12-02, 2 hosts): steady 50 MB RSS, 64 MB cgroup,
+  # 0.006 cores; 179 MB RSS peak ingesting both hosts' 12h backlog (75k rows).
+  # Disk ~36x compressed, 0.4-0.6 GB per 90d. The memory caps bound query blast
+  # radius (policy), not ingest RSS.
 
   # Hard OOM cap; omit MemoryHigh so runaway queries OOM-kill fast instead of
   # thrashing.
@@ -43,9 +44,9 @@ let
   # `goMemLimit` instead of relying on cgroup RAM detection (default 60%).
   memoryAllowed = "1GiB";
 
-  # Best-effort disk cap (~65x sauna's 90d volume). VL checks every ~10s and
-  # drops the oldest day partitions, but always keeps the newest two days, so a
-  # log flood can exceed this. `minFreeDiskSpace` is the hard disk backstop.
+  # Best-effort disk cap. VL checks every ~10s and drops the oldest day
+  # partitions, but always keeps the newest two days, so a log flood can exceed
+  # this. `minFreeDiskSpace` is the hard disk backstop.
   maxDiskSpaceUsage = "20GiB";
 
   # Max decoded Loki push size (default 64 MiB). VL reads the snappy header

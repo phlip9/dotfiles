@@ -40,6 +40,10 @@
 #   case, a huge local entry OOM-restarts Alloy once without looping (restart
 #   resumes past it).
 #
+# Cost in the shared unit (2026-12-02, sauna + phlipdesk): anon memory
+# unchanged, RSS +35-50 MB (mapped journal files, reclaimable), +0.005-0.013
+# CPU cores.
+#
 # Ordering: local mode sets `After=victorialogs.service` (no Requires/BindsTo)
 # so Alloy drains first on shutdown without coupling the profiler to VL
 # restarts. `switch-to-configuration` stops units separately, so a deploy
