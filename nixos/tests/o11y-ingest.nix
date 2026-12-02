@@ -436,6 +436,9 @@ in
             ) == "204"
 
             assert post(LOGS, loki_request("denied"), auth=None) == "401"
+            # Rollout probe (RUNBOOKS.md): a 1-byte snappy block decodes to an
+            # empty PushRequest, so route + auth + decode pass w/o a row.
+            assert post(LOGS, b"\x00") == "204"
             # Form params and Loki JSON are outside Alloy's wire contract.
             for content_type in (
                 "application/x-www-form-urlencoded", "application/json"
