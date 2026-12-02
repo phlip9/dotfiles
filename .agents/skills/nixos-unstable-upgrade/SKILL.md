@@ -62,20 +62,9 @@ Check each on every upgrade. Drop once obsolete.
   upstream targets Electron 40 and calls main-process `clipboard.readText()`
   synchronously; Electron 44 made it async. Drop once upstream's
   `main/package.json` targets Electron >= 44.
-- `systemd.services."user@"` `{CPU,IO}PressureWatch = "skip"`
-  (`nixos/mods/default.nix`): systemd 262's `user@.service` only skips
-  the memory watch, so the user manager warns "Failed to adjust io
-  pressure threshold". Drop once NEW's systemd has upstream b6cdaf4a3d,
-  i.e. its `user@.service` skips them too:
-
-  ```bash
-  sd=$(nix eval --raw -f . nixosConfigs.sauna.pkgs.systemd.outPath)
-  grep PressureWatch "$sd/example/systemd/system/user@.service"
-  ```
-
-- sauna `services.nginx.package` 1.30.7 override (`nixos/sauna/default.nix`):
-  CVE fixes, ahead of nixos-unstable. Drop once NEW ships >= 1.30.7:
-  `nix eval --raw -f . nixosConfigs.sauna.pkgs.nginxStable.version`.
+- `rusty-path-of-building` `aws-lc`/`zstd` `buildInputs` override
+  (`nixos/pkgs/rusty-path-of-building.nix`): drop once nixpkgs'
+  `pkgs/by-name/ru/rusty-path-of-building/package.nix` declares them.
 
 ## Version mentions
 
@@ -141,9 +130,12 @@ Nix eval does not catch application schema or palette-token changes. E.g.
 `noctalia config export full` (isolated `XDG_*_HOME`) old vs new to surface
 new defaults.
 
-List our patched packages (`grep -l patches nixos/pkgs/*.nix
+List our patched packages (`grep -lE 'patches|patchPhase' nixos/pkgs/*.nix
 nixos/pkgs/*/default.nix`). If NEW bumps a base version, check upstream for
-the fix first; a patch that no longer applies fails the machine build late.
+the fix first and review upstream diffs around patched call sites even when
+hunks apply cleanly (refactors can silently bypass new upstream logic). Keep
+patched-package unit tests inside the derivation (`postCheck`) rather than a
+separate build derivation.
 
 ### 1b. Release notes
 
@@ -260,9 +252,9 @@ nix shell -f . pkgs.cpio pkgs.zstd pkgs.xz pkgs.gzip --command \
   "$art/<v>-<m>"/etc/tmpfiles.d/*.conf 2>&1 | grep -v '^Would'`.
 - Once machines build, start the Phase 3 NixOS test build in the
   background; failures are research findings.
-- Bootloader installer changes (`limine-install.py`, systemd-boot builder):
-  run the upstream VM tests matching our config, e.g.
-  `nix build -f . pkgsUnstable.nixosTests.limine.{uefi,secureBoot}`.
+- Bootloader installer changes (`limine-install-ng`, `limine.nix`,
+  systemd-boot builder): run the upstream VM tests matching our config, e.g.
+  `nix build -f . pkgsUnstable.nixosTests.limine.ng.{uefi,secureBoot}`.
 - Upstream changelogs for bumps of stateful or public-facing services (DBs,
   web/metrics services), boot-critical packages (kernel, grub, limine,
   nvidia), and anything security-relevant. Cover the entire version range,
