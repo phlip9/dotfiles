@@ -26,6 +26,32 @@ VMAGENT_URL = "http://127.0.0.1:8429"
 ALLOY_URL = "http://127.0.0.1:12345"
 
 
+# --- journald --- #
+
+
+def journal_emit(
+    node: Machine,
+    unit: str,
+    entries: Sequence[dict[str, object]],
+    *,
+    user: tuple[str, int] | None = None,
+) -> None:
+    """Run the journal-emit fixture from a transient system or user unit."""
+    run = "systemd-run"
+    if user is not None:
+        name, uid = user
+        runtime = f"/run/user/{uid}"
+        run = (
+            f"runuser -u {shlex.quote(name)} -- env XDG_RUNTIME_DIR={runtime} "
+            f"DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus systemd-run --user"
+        )
+    node.succeed(
+        f"{run} --quiet --wait --unit={shlex.quote(unit)} -p Type=oneshot "
+        f"/run/current-system/sw/bin/journal-emit {shlex.quote(json.dumps(entries))}",
+        timeout=CMD_TIMEOUT,
+    )
+
+
 # --- Prometheus text metrics --- #
 
 
@@ -136,19 +162,23 @@ def vl_query(
     *,
     tenant: tuple[int, int] = (0, 0),
     url: str = VL_URL,
+    flush: bool = True,
+    headers: Sequence[str] = (),
     timeout: dt.timedelta = CMD_TIMEOUT,
 ) -> list[dict[str, Any]]:
-    """Flush, then run a LogsQL query on raw VictoriaLogs in `tenant`.
+    """Run a LogsQL query in `tenant`, optionally flushing raw VL first.
 
-    Quiet `execute` (safe in polls). Returns one dict per row; fails on
-    duplicate field names in a row.
+    Pass `flush=False` for read-only proxies. Quiet `execute` is safe in polls.
     """
     base = shlex.quote(url)
     account, project = tenant
+    header_args = " ".join(
+        f"-H {shlex.quote(header)}"
+        for header in (f"AccountID: {account}", f"ProjectID: {project}", *headers)
+    )
+    prefix = f"{CURL} -f -X POST {base}/internal/force_flush && " if flush else ""
     rc, out = node.execute(
-        f"{CURL} -f -X POST {base}/internal/force_flush && "
-        f"{CURL} -f -H 'AccountID: {account}' -H 'ProjectID: {project}' "
-        f"{base}/select/logsql/query "
+        f"{prefix}{CURL} -f {header_args} {base}/select/logsql/query "
         f"--data-urlencode query={shlex.quote(query)}",
         timeout=timeout,
     )

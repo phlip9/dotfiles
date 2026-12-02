@@ -24,7 +24,7 @@ Entry point: `nixos/tests/default.nix` (`runNixOSTest`)
 ```bash
 # Run a test
 uptime && nix build -f . nixosTests.<name> --no-link -L && uptime
-# Add --rebuild to force a fresh run for timing/repeatability
+# Add --rebuild after the first successful build to force a fresh run
 nix build -f . nixosTests.<name> --no-link --rebuild -L
 
 # Fmt + lint (driver checks testScript w/ ty/ruff only at build time).
@@ -79,6 +79,8 @@ Import from `testlib` (`nixos/tests/lib/testlib/__init__.py`) and
 | `dump_evidence` | bounded diagnostic dump on exception |
 | `vm_flush` / `vm_query` / `vm_labels` / `wait_for_vm_labels` | VictoriaMetrics flush + PromQL helpers |
 | `metrics_scrape` / `metric_sum` | Prometheus text scrape + filtered sum |
+| `journal_emit` | Native journal fixtures from a real transient system or user unit |
+| `vl_query` / `vl_wait_rows` / `vl_tenants` | LogsQL reads + flush, row waits, tenant discovery |
 | `pyro_post` / `pyro_fn_names` / `pyro_label_values` / `pyro_window` | Pyroscope Connect API w/ transient retry |
 
 Promote new reusable helpers into `nixos/tests/lib/testlib/` (fully typed,
@@ -100,6 +102,8 @@ extra effort to refactor and improve existing helpers so all tests benefit.
 - Atomic probe output: guest probes/fakes writing files for `wait_for_file`
   must write to `<path>.tmp` and `os.replace` / `mv` so readers never see
   partial JSON.
+- Binary fixtures: use `copy_from_host` to stage payloads through the shared
+  dir. This works in nspawn and avoids putting payload bytes in shell args.
 - Real boundaries: use non-1000 UIDs to catch hardcoded `/run/user/1000`; put
   test dirs outside `/tmp` for services w/ `PrivateTmp`; test auth/socket
   denials from outside as unprivileged users (`runuser -u ...`).
