@@ -1,7 +1,8 @@
-diff -ruN a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/component/pyroscope/ebpf/reporter/builder.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/component/pyroscope/ebpf/reporter/builder.go
+index 9e851b3..5b4f0ac 100644
 --- a/internal/component/pyroscope/ebpf/reporter/builder.go
 +++ b/internal/component/pyroscope/ebpf/reporter/builder.go
-@@ -147,6 +147,12 @@
+@@ -141,6 +141,12 @@ type locationsKey struct {
  	addr      libpf.AddressOrLineno
  	name      libpf.String
  	line      libpf.SourceLineno
@@ -14,16 +15,16 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/com
  }
  type mappingKey struct {
  	Start libpf.Address
-@@ -172,7 +178,7 @@
- 
- func (p *ProfileBuilder) CommLocation(comm string) *profile.Location {
+@@ -185,7 +191,7 @@ func (p *ProfileBuilder) CommLocation(comm string) *profile.Location {
+ 		p.commMapping = p.newFakeMapping()
+ 	}
  	commInterned := libpf.Intern(comm)
--	loc, fresh := p.Location(p.dummyMapping, 0, commInterned, 0)
-+	loc, fresh := p.Location(p.dummyMapping, 0, commInterned, 0, libpf.NullString, libpf.UnknownFrame)
+-	loc, fresh := p.Location(p.commMapping, 0, commInterned, 0)
++	loc, fresh := p.Location(p.commMapping, 0, commInterned, 0, libpf.NullString, libpf.UnknownFrame)
  	if fresh {
- 		loc.Mapping = p.dummyMapping
+ 		loc.Mapping = p.commMapping
  		loc.Line = []profile.Line{{
-@@ -252,12 +258,14 @@
+@@ -282,12 +288,14 @@ func (p *ProfileBuilder) AddValue(v int64, sample *profile.Sample) {
  	sample.Value[0] += v * p.Profile.Period
  }
  
@@ -39,11 +40,12 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/com
  	}
  	loc, ok := p.locations[key]
  	if ok {
-diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/component/pyroscope/ebpf/reporter/pprof.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/component/pyroscope/ebpf/reporter/pprof.go
+index 8952372..fe49e8f 100644
 --- a/internal/component/pyroscope/ebpf/reporter/pprof.go
 +++ b/internal/component/pyroscope/ebpf/reporter/pprof.go
-@@ -311,7 +311,7 @@
- 				mapping = fakeMapping
+@@ -310,7 +310,7 @@ func (p *PPROFReporter) addEvents(bs *ProfileBuilders, resourceKey samples.Resou
+ 				mapping = b.FakeMapping(fr.Type)
  			}
  
 -			location, fresh = b.Location(mapping, fr.AddressOrLineno, fr.FunctionName, fr.SourceLine)
@@ -51,10 +53,11 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compo
  			if fresh {
  				location.Mapping = mapping
  				location.Address = uint64(fr.AddressOrLineno)
-diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof_test.go b/internal/component/pyroscope/ebpf/reporter/pprof_test.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/pprof_test.go b/internal/component/pyroscope/ebpf/reporter/pprof_test.go
+index d7a3cd1..cc2c342 100644
 --- a/internal/component/pyroscope/ebpf/reporter/pprof_test.go
 +++ b/internal/component/pyroscope/ebpf/reporter/pprof_test.go
-@@ -688,3 +688,47 @@
+@@ -886,3 +886,47 @@ func TestPPROFReporter_PerPIDProfile(t *testing.T) {
  	require.Len(t, merged["offcpu/service_a"], 1)
  	assert.Equal(t, []string{"a1_off"}, funcNames(merged["offcpu/service_a"][0]))
  }

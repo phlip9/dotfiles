@@ -1,7 +1,8 @@
-diff -ruN a/internal/component/pyroscope/ebpf/args.go b/internal/component/pyroscope/ebpf/args.go
+diff --git a/internal/component/pyroscope/ebpf/args.go b/internal/component/pyroscope/ebpf/args.go
+index f78a623..9f03bab 100644
 --- a/internal/component/pyroscope/ebpf/args.go
 +++ b/internal/component/pyroscope/ebpf/args.go
-@@ -44,6 +44,11 @@
+@@ -44,6 +44,11 @@ type Arguments struct {
  	// (default), else one per labels: one push per labels instead of one
  	// per pid, ex: w/ many short-lived pids.
  	PerPIDProfile bool `alloy:"per_pid_profile,attr,optional"`
@@ -13,10 +14,11 @@ diff -ruN a/internal/component/pyroscope/ebpf/args.go b/internal/component/pyros
  }
  
  type DeprecatedArguments struct {
-diff -ruN a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component/pyroscope/ebpf/ebpf_linux.go
+diff --git a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component/pyroscope/ebpf/ebpf_linux.go
+index d5b2760..1ca09ee 100644
 --- a/internal/component/pyroscope/ebpf/ebpf_linux.go
 +++ b/internal/component/pyroscope/ebpf/ebpf_linux.go
-@@ -133,6 +133,8 @@
+@@ -133,6 +133,8 @@ func New(logger *slog.Logger, reg prometheus.Registerer, id string, args Argumen
  		CommMode:                  rargs.CommMode(args.Comm),
  		KernelFrames:              args.KernelFrames,
  		PerPIDProfile:             args.PerPIDProfile,
@@ -25,7 +27,7 @@ diff -ruN a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component
  	}, discovery,
  		nfs,
  		func(ctx context.Context, ps []reporter.PPROF) {
-@@ -362,6 +364,9 @@
+@@ -362,6 +364,9 @@ func NewDefaultArguments() Arguments {
  		KernelFrames:  true,
  		PerPIDProfile: true,
  
@@ -35,8 +37,10 @@ diff -ruN a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component
  		// Keep internal tuning defaults here; these options are intentionally undocumented.
  		PyroscopeDynamicProfilingPolicy: true,
  		SymbCachePath:                   "/tmp/symb-cache",
-diff -ruN a/internal/component/pyroscope/ebpf/reporter/bound.go b/internal/component/pyroscope/ebpf/reporter/bound.go
---- a/internal/component/pyroscope/ebpf/reporter/bound.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/bound.go b/internal/component/pyroscope/ebpf/reporter/bound.go
+new file mode 100644
+index 0000000..a2f2a15
+--- /dev/null
 +++ b/internal/component/pyroscope/ebpf/reporter/bound.go
 @@ -0,0 +1,155 @@
 +//go:build unix
@@ -194,8 +198,10 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/bound.go b/internal/compo
 +	w.count += written
 +	return written, err
 +}
-diff -ruN a/internal/component/pyroscope/ebpf/reporter/bound_test.go b/internal/component/pyroscope/ebpf/reporter/bound_test.go
---- a/internal/component/pyroscope/ebpf/reporter/bound_test.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/bound_test.go b/internal/component/pyroscope/ebpf/reporter/bound_test.go
+new file mode 100644
+index 0000000..7234348
+--- /dev/null
 +++ b/internal/component/pyroscope/ebpf/reporter/bound_test.go
 @@ -0,0 +1,157 @@
 +//go:build unix
@@ -355,7 +361,8 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/bound_test.go b/internal/
 +	require.Len(t, profiles, 1)
 +	assert.Equal(t, 1, profiles[0].Samples)
 +}
-diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/component/pyroscope/ebpf/reporter/pprof.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/component/pyroscope/ebpf/reporter/pprof.go
+index fe49e8f..8f625f7 100644
 --- a/internal/component/pyroscope/ebpf/reporter/pprof.go
 +++ b/internal/component/pyroscope/ebpf/reporter/pprof.go
 @@ -3,7 +3,6 @@
@@ -366,7 +373,7 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compo
  	"context"
  	"encoding/hex"
  	"fmt"
-@@ -48,6 +47,10 @@
+@@ -48,6 +47,10 @@ type Config struct {
  	// `__process_pid__`, share a profile. Per-sample labels (`pid`, `comm`)
  	// are unaffected.
  	PerPIDProfile bool
@@ -377,7 +384,7 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compo
  }
  type PPROFReporter struct {
  	cfg *Config
-@@ -373,8 +376,11 @@
+@@ -368,8 +371,12 @@ func (p *PPROFReporter) encodeProfiles(bs *ProfileBuilders) []PPROF {
  	profileType := bs.opt.ProfileType
  	res := make([]PPROF, 0, len(bs.Builders))
  	for _, b := range bs.Builders {
@@ -387,11 +394,12 @@ diff -ruN a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compo
 +		if !bs.opt.PerPIDProfile {
 +			b.CompactSamples()
 +		}
++		b.setSymbolizationFlags()
 +		encoded, err := encodeBounded(b.Profile, p.cfg.MaxProfileSamples, p.cfg.MaxProfileBytes)
  		if err != nil {
  			p.log.Error("failed to encode profile", "err", err)
  			continue
-@@ -388,11 +394,14 @@
+@@ -383,11 +390,14 @@ func (p *PPROFReporter) encodeProfiles(bs *ProfileBuilders) []PPROF {
  		builder := labels.NewBuilder(ls)
  		builder.Set(model.MetricNameLabel, metric)
  		pyroscope.AddScopeLabels(builder, pyroscope.ScopeNameEBPF)

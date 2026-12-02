@@ -34,7 +34,7 @@ fix (phlipPkgsNixos: {
   # grafana, w/o passthru tests (silences eval warning)
   grafana = callPackage ./grafana.nix { };
 
-  # Grafana Alloy 1.22 pre-release: Go 1.27 symbolization in pyroscope.ebpf
+  # Grafana Alloy w/ eBPF profiling patches
   grafana-alloy = callPackage ./grafana-alloy { };
 
   # Grafana Canvas panel plugin, no longer in Grafana core

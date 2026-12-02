@@ -1,7 +1,8 @@
-diff -ru a/internal/component/pyroscope/ebpf/args.go b/internal/component/pyroscope/ebpf/args.go
+diff --git a/internal/component/pyroscope/ebpf/args.go b/internal/component/pyroscope/ebpf/args.go
+index 6d918f6..f78a623 100644
 --- a/internal/component/pyroscope/ebpf/args.go
 +++ b/internal/component/pyroscope/ebpf/args.go
-@@ -40,6 +40,10 @@
+@@ -40,6 +40,10 @@ type Arguments struct {
  	PIDLabel                        bool   `alloy:"pid_label,attr,optional"`
  	Comm                            string `alloy:"comm,attr,optional"` // to address a Grafana Labs customer's escalation
  	KernelFrames                    bool   `alloy:"kernel_frames,attr,optional"`
@@ -12,10 +13,11 @@ diff -ru a/internal/component/pyroscope/ebpf/args.go b/internal/component/pyrosc
  }
  
  type DeprecatedArguments struct {
-diff -ru a/internal/component/pyroscope/ebpf/discovery/target.go b/internal/component/pyroscope/ebpf/discovery/target.go
+diff --git a/internal/component/pyroscope/ebpf/discovery/target.go b/internal/component/pyroscope/ebpf/discovery/target.go
+index 9b6d7d2..de5a160 100644
 --- a/internal/component/pyroscope/ebpf/discovery/target.go
 +++ b/internal/component/pyroscope/ebpf/discovery/target.go
-@@ -91,6 +91,20 @@
+@@ -91,6 +91,20 @@ func (t *Target) Labels() (uint64, labels.Labels) {
  	return t.fingerprint, t.labels
  }
  
@@ -36,10 +38,11 @@ diff -ru a/internal/component/pyroscope/ebpf/discovery/target.go b/internal/comp
  func (t *Target) String() string {
  	return t.labels.String()
  }
-diff -ru a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component/pyroscope/ebpf/ebpf_linux.go
+diff --git a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component/pyroscope/ebpf/ebpf_linux.go
+index 6755648..d5b2760 100644
 --- a/internal/component/pyroscope/ebpf/ebpf_linux.go
 +++ b/internal/component/pyroscope/ebpf/ebpf_linux.go
-@@ -131,6 +131,7 @@
+@@ -132,6 +132,7 @@ func New(logger *slog.Logger, reg prometheus.Registerer, id string, args Argumen
  		PIDLabel:                  args.PIDLabel,
  		CommMode:                  rargs.CommMode(args.Comm),
  		KernelFrames:              args.KernelFrames,
@@ -47,7 +50,7 @@ diff -ru a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component/
  	}, discovery,
  		nfs,
  		func(ctx context.Context, ps []reporter.PPROF) {
-@@ -353,8 +354,9 @@
+@@ -357,8 +358,9 @@ func NewDefaultArguments() Arguments {
  		LazyMode:                 false,
  		NoKernelVersionCheck:     false,
  
@@ -59,10 +62,79 @@ diff -ru a/internal/component/pyroscope/ebpf/ebpf_linux.go b/internal/component/
  
  		// Keep internal tuning defaults here; these options are intentionally undocumented.
  		PyroscopeDynamicProfilingPolicy: true,
-diff -ru a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/component/pyroscope/ebpf/reporter/builder.go
+diff --git a/internal/component/pyroscope/ebpf/ebpf_linux.go.orig b/internal/component/pyroscope/ebpf/ebpf_linux.go.orig
+index 65e65dd..6755648 100644
+--- a/internal/component/pyroscope/ebpf/ebpf_linux.go.orig
++++ b/internal/component/pyroscope/ebpf/ebpf_linux.go.orig
+@@ -86,7 +86,7 @@ func New(logger *slog.Logger, reg prometheus.Registerer, id string, args Argumen
+ 		return nil, err
+ 	}
+ 	dynamicProfilingPolicy := args.PyroscopeDynamicProfilingPolicy
+-	discovery := alloydiscovery.NewTargetProducer(args.targetsOptions(dynamicProfilingPolicy))
++	discovery := alloydiscovery.NewTargetProducer(args.targetsOptions(dynamicProfilingPolicy, cfg.ReporterInterval))
+ 
+ 	appendable := pyroscope.NewFanout(args.ForwardTo, id, reg)
+ 
+@@ -119,6 +119,7 @@ func New(logger *slog.Logger, reg prometheus.Registerer, id string, args Argumen
+ 		args:                   args,
+ 		targetFinder:           discovery,
+ 		dynamicProfilingPolicy: dynamicProfilingPolicy,
++		reportInterval:         cfg.ReporterInterval,
+ 		argsUpdate:             make(chan Arguments, 4),
+ 		symbols:                nfs,
+ 	}
+@@ -151,9 +152,12 @@ type Component struct {
+ 	logger                 *slog.Logger
+ 	args                   Arguments
+ 	dynamicProfilingPolicy bool
+-	argsUpdate             chan Arguments
+-	appendable             *pyroscope.Fanout
+-	targetFinder           alloydiscovery.TargetProducer
++	// The reporter's flush period. Fixed at New: a reload w/ another
++	// collect_interval doesn't change the reporter's ticker.
++	reportInterval time.Duration
++	argsUpdate     chan Arguments
++	appendable     *pyroscope.Fanout
++	targetFinder   alloydiscovery.TargetProducer
+ 
+ 	metrics *metrics
+ 	cfg     *controller.Config
+@@ -243,7 +247,7 @@ func (c *Component) Run(ctx context.Context) error {
+ 
+ func (c *Component) updateArgs(newArgs Arguments) {
+ 	c.args = newArgs
+-	c.targetFinder.Update(c.args.targetsOptions(c.dynamicProfilingPolicy))
++	c.targetFinder.Update(c.args.targetsOptions(c.dynamicProfilingPolicy, c.reportInterval))
+ 	c.appendable.UpdateChildren(newArgs.ForwardTo)
+ 	c.metrics.targetsActive.Set(float64(len(c.args.Targets)))
+ }
+@@ -411,7 +415,10 @@ func (args *Arguments) probeLinks() []string {
+ 	return probeLinks
+ }
+ 
+-func (args *Arguments) targetsOptions(dynamicProfilingPolicy bool) alloydiscovery.TargetsOptions {
++// targetsOptions builds the target producer's options. `reportInterval` is
++// the reporter's flush period in use, not args.CollectInterval: they differ
++// after a reload.
++func (args *Arguments) targetsOptions(dynamicProfilingPolicy bool, reportInterval time.Duration) alloydiscovery.TargetsOptions {
+ 	targets := make([]alloydiscovery.DiscoveredTarget, 0, len(args.Targets))
+ 	for _, t := range args.Targets {
+ 		targets = append(targets, t.AsMap())
+@@ -422,5 +429,9 @@ func (args *Arguments) targetsOptions(dynamicProfilingPolicy bool) alloydiscover
+ 		DefaultTarget: alloydiscovery.DiscoveredTarget{
+ 			"service_name": "ebpf/unspecified",
+ 		},
++		// An exited pid's last samples are flushed <= 1 report interval
++		// after it leaves the targets. 2x for a late flush or a dropped
++		// args update.
++		ExitedRetention: 2 * reportInterval,
+ 	}
+ }
+diff --git a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/component/pyroscope/ebpf/reporter/builder.go
+index 230bc3b..9e851b3 100644
 --- a/internal/component/pyroscope/ebpf/reporter/builder.go
 +++ b/internal/component/pyroscope/ebpf/reporter/builder.go
-@@ -43,6 +43,9 @@
+@@ -43,6 +43,9 @@ type builderHashKey struct {
  type ProfileBuilders struct {
  	Builders map[builderHashKey]*ProfileBuilder
  	opt      BuildersOptions
@@ -72,7 +144,7 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/comp
  
  	samples   batch[profile.Sample]
  	functions batch[profile.Function]
-@@ -50,20 +53,42 @@
+@@ -50,20 +53,42 @@ type ProfileBuilders struct {
  }
  
  func NewProfileBuilders(options BuildersOptions) *ProfileBuilders {
@@ -120,10 +192,11 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/builder.go b/internal/comp
  	res := b.Builders[k]
  	if res != nil {
  		return res, nil
-diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/component/pyroscope/ebpf/reporter/pprof.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/component/pyroscope/ebpf/reporter/pprof.go
+index b3fd5f2..8952372 100644
 --- a/internal/component/pyroscope/ebpf/reporter/pprof.go
 +++ b/internal/component/pyroscope/ebpf/reporter/pprof.go
-@@ -43,6 +43,11 @@
+@@ -43,6 +43,11 @@ type Config struct {
  	PIDLabel                  bool
  	CommMode                  args.CommMode
  	KernelFrames              bool
@@ -135,7 +208,7 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
  }
  type PPROFReporter struct {
  	cfg *Config
-@@ -163,11 +168,15 @@
+@@ -163,11 +168,15 @@ func (p *PPROFReporter) reportProfile(ctx context.Context) {
  	*traceEventsPtr = newEvents
  	p.traceEvents.WUnlock(&traceEventsPtr)
  	var profiles []PPROF
@@ -155,7 +228,7 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
  	}
  
  	p.consumer(ctx, profiles)
-@@ -190,7 +199,53 @@
+@@ -190,7 +199,53 @@ func (p *PPROFReporter) createProfile(resourceKey samples.ResourceKey, profileTy
  		PerPIDProfile: true,
  		ProfileType:   profileType,
  	})
@@ -165,7 +238,7 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
 +	}
 +	return p.encodeProfiles(bs)
 +}
-+
+ 
 +// createMergedProfiles builds one profile per (profile type, labels) from
 +// the events of all pids, see Config.PerPIDProfile.
 +func (p *PPROFReporter) createMergedProfiles(tree samples.TraceEventsTree) []PPROF {
@@ -174,7 +247,7 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
 +			p.symbols.Cleanup()
 +		}
 +	}()
- 
++
 +	// Keyed by value: equal types from different pids share builders
 +	builders := make(map[samples.TypeMetadata]*ProfileBuilders)
 +	for resourceKey, rtp := range tree {
@@ -209,7 +282,7 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
  	for sampleKey, traceInfo := range events {
  		target := p.sd.FindTarget(uint32(resourceKey.PID), resourceKey.ContainerID.String())
  		if target == nil {
-@@ -198,8 +253,7 @@
+@@ -198,8 +253,7 @@ func (p *PPROFReporter) createProfile(resourceKey samples.ResourceKey, profileTy
  		}
  		b, err := bs.BuilderForSample(target, uint32(resourceKey.PID))
  		if err != nil {
@@ -217,9 +290,9 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
 -			return nil
 +			return err
  		}
- 		fakeMapping := b.FakeMapping()
  
-@@ -311,6 +365,12 @@
+ 		s := b.NewSample(len(traceInfo.Frames))
+@@ -306,6 +360,12 @@ func (p *PPROFReporter) createProfile(resourceKey samples.ResourceKey, profileTy
  			s.Location = append(s.Location, b.CommLocation(comm))
  		}
  	}
@@ -232,10 +305,11 @@ diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof.go b/internal/compon
  	res := make([]PPROF, 0, len(bs.Builders))
  	for _, b := range bs.Builders {
  		buf := bytes.NewBuffer(nil)
-diff -ru a/internal/component/pyroscope/ebpf/reporter/pprof_test.go b/internal/component/pyroscope/ebpf/reporter/pprof_test.go
+diff --git a/internal/component/pyroscope/ebpf/reporter/pprof_test.go b/internal/component/pyroscope/ebpf/reporter/pprof_test.go
+index a8b5688..d7a3cd1 100644
 --- a/internal/component/pyroscope/ebpf/reporter/pprof_test.go
 +++ b/internal/component/pyroscope/ebpf/reporter/pprof_test.go
-@@ -605,3 +605,86 @@
+@@ -803,3 +803,86 @@ func (s symbolizer) ResolveAddress(file libpf.FileID, addr uint64) (irsymcache.S
  func (s symbolizer) Cleanup() {
  
  }

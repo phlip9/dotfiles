@@ -1,56 +1,22 @@
 # Package Grafana Alloy for whole-host profiling on sauna.
 #
-# Pin 1.22.0-rc.0 for Go 1.27 frame symbolization. Alloy 1.21's profiler
-# rejects Go 1.27 pclntabs. Drop the pin once nixpkgs ships a compatible build.
-#
 # The profiling patches preserve labels across process exits, bound profile
 # size, and batch pushes to Pyroscope. The journal patch caps Go field
 # copies per journal entry.
 # see: nixos/mods/o11y/collector/profiling.nix
 # see: nixos/mods/o11y/collector/logs.nix
 {
-  fetchFromGitHub,
-  fetchNpmDeps,
   grafana-alloy,
   lib,
-  nix-update-script,
 }:
 
 # Disable the embedded Beyla binary to skip its release-specific download.
 (grafana-alloy.override { withBeyla = false; }).overrideAttrs (
-  finalAttrs: prev: {
-    version = "1.22.0-rc.0";
-
-    src = fetchFromGitHub {
-      owner = "grafana";
-      repo = "alloy";
-      tag = "v${finalAttrs.version}";
-      hash = "sha256-AwnigngSqNSpKyFjWKV6+S3ZhJkycdrdRx11RAvbAJU=";
-    };
-
-    npmDeps = fetchNpmDeps {
-      src = "${finalAttrs.src}/internal/web/ui";
-      hash = "sha256-s5vbrl83slJ1yTGK3ICQUirZ5nJ1XhX8Ki6DaeahJQM=";
-    };
-
-    vendorHash = "sha256-CBLfxNm85Ah6gXHBtgk5tgEozd0fAUjUClv9Ic2AvtM=";
-
-    # Track release candidates. The inherited updater assumes a nixpkgs
-    # checkout and refreshes Beyla artifacts.
-    passthru = prev.passthru // {
-      updateScript = nix-update-script {
-        extraArgs = [ "--version=unstable" ];
-      };
-    };
-
+  _finalAttrs: prev: {
     # Apply patches before nixpkgs' custom phase, which ignores the standard
     # patches attribute.
     # see: nixos/tests/o11y-profiling-ebpf.nix
     # see: nixos/tests/o11y-logs-collector.nix
-    # The package builds from collector/. Run patch unit tests separately w/
-    # `go test ./internal/component/pyroscope/ebpf/...` and `go test -tags
-    # promtail_journal_enabled ./internal/component/loki/source/journal/...`
-    # (needs libsystemd headers in CGO_CFLAGS).
     patchPhase =
       let
         patchFiles = [
@@ -98,5 +64,18 @@
       in
       lib.concatMapStrings (patch: "patch -p1 < ${patch}\n") patchFiles
       + prev.patchPhase;
+
+    # Run unit tests for our patched packages in-derivation (reuse warm GOCACHE
+    # and vendor). `nodocker` to skip container tests.
+    postCheck = ''
+      go test -p "$NIX_BUILD_CORES" \
+        -tags="nodocker,${lib.concatStringsSep "," (prev.tags or [ ])}" \
+        github.com/grafana/alloy/internal/component/loki/source/journal/internal/sdjournal \
+        github.com/grafana/alloy/internal/component/pyroscope \
+        github.com/grafana/alloy/internal/component/pyroscope/ebpf \
+        github.com/grafana/alloy/internal/component/pyroscope/ebpf/discovery \
+        github.com/grafana/alloy/internal/component/pyroscope/ebpf/reporter \
+        github.com/grafana/alloy/internal/component/pyroscope/write
+    '';
   }
 )
