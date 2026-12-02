@@ -188,7 +188,9 @@
             assert_owner_match()
 
         machine.wait_for_unit("oauth2-proxy.service")
+        machine.wait_for_open_port(4180)
         machine.wait_for_unit("nginx.service")
+        machine.wait_for_open_port(80)
 
         with subtest("no login redirects to oauth2-proxy"):
             code_loc = machine.succeed(
