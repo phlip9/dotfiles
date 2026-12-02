@@ -12,9 +12,11 @@
 # resolves datasource variables (ex: ${DS_PROMETHEUS}) and substitutes other
 # dashboard variables w/ their saved `current` value, formatted like the
 # VictoriaMetrics datasource (`All` -> custom allValue, else the saved
-# options, else `.*`; unsupported ${var:format}s skip the panel). The step
-# mimics a full-width panel: max(queryOptions.interval (default 15s),
-# range / (queryOptions.maxDataPoints (default 1000))).
+# options, else `.*`; unsupported ${var:format}s skip the panel), or like
+# the VictoriaLogs one in LogsQL queries (`in($var)` -> `in("a","b")`, else
+# `a OR b`; regex-context vars and `All` w/o allValue or options skip the
+# panel). The step mimics a full-width panel: max(queryOptions.interval
+# (default 15s), range / (queryOptions.maxDataPoints (default 1000))).
 #
 # Prints one line per query:
 #

@@ -139,6 +139,29 @@ include "grafana"; saved_variables as $v | try ("${v:json}" | interpolate($v)) c
 {"variables": [{"spec": {"name": "v", "includeAll": true, "current": {"value": "$__all"}}}]}
 "unsupported variable format :json"
 
+# LogsQL: `in($v)` -> JSON strings, else " OR "; explicit formats as usual.
+include "grafana"; saved_variables as $v | "{h=\"$h\", s in($v)} l:in( ${v} ) $v ${v:pipe}" | interpolate_logsql($v)
+{"variables": [{"spec": {"name": "h", "current": {"value": "sauna"}}}, {"spec": {"name": "v", "multi": true, "current": {"value": ["a\"b", "c@"]}}}]}
+"{h=\"sauna\", s in(\"a\\\"b\",\"c@\")} l:in(\"a\\\"b\",\"c@\") a\"b OR c@ a\"b|c@"
+
+# LogsQL All: allValue `*` / `.*` -> `in(*)`; else the saved options.
+include "grafana"; saved_variables as $v | "s:in($v) l:in($l) r:in($r)" | interpolate_logsql($v)
+{"variables": [{"spec": {"name": "v", "includeAll": true, "allValue": "*", "current": {"value": "$__all"}}}, {"spec": {"name": "l", "includeAll": true, "current": {"value": "$__all"}, "options": [{"value": "$__all"}, {"value": "x"}, {"value": "y"}]}}, {"spec": {"name": "r", "includeAll": true, "allValue": ".*", "current": {"value": "$__all"}}}]}
+"s:in(*) l:in(\"x\",\"y\") r:in(*)"
+
+# LogsQL: regex metachars + quotes stay literal in `in()`; empty scalar ->
+# `in()` / nothing.
+include "grafana"; saved_variables as $v | "s:in($m) $m | e:in($e) x$e" | interpolate_logsql($v)
+{"variables": [{"spec": {"name": "m", "multi": true, "current": {"value": ["a.*(b)|c", "\"q\\"]}}}, {"spec": {"name": "e", "current": {"value": ""}}}]}
+"s:in(\"a.*(b)|c\",\"\\\"q\\\\\") a.*(b)|c OR \"q\\ | e:in() x"
+
+# LogsQL: unsupported interpolations error (grafana-queries skips them):
+# regex context, All w/o allValue or saved options.
+include "grafana"; saved_variables as $v | (try ("m:~\"x$m\"" | interpolate_logsql($v)) catch .), (try ("w:in($w)" | interpolate_logsql($v)) catch .)
+{"variables": [{"spec": {"name": "m", "multi": true, "current": {"value": ["a", "b"]}}}, {"spec": {"name": "w", "includeAll": true, "current": {"value": "$__all"}}}]}
+"LogsQL regex-context variable $m"
+"LogsQL All w/o allValue or saved options"
+
 # --- grafana-queries --- #
 
 # Points: non-null values after each frame's time field.
@@ -153,6 +176,11 @@ include "grafana"; query_results
 include "grafana"; [panel_requests(3600000; "now-1h"; "now") | {element, skip, step: .body.queries[0].intervalMs, ds: .body.queries[0].datasource.uid, expr: .body.queries[0].expr, n: (.body.queries | length)}]
 {"variables": [{"spec": {"name": "DS", "current": {"value": "vm"}}}, {"spec": {"name": "job", "current": {"value": "j"}}}], "elements": {"a": {"kind": "Panel", "spec": {"data": {"spec": {"queryOptions": {"maxDataPoints": 100}, "queries": [{"spec": {"refId": "A", "query": {"datasource": {"name": "${DS}"}, "spec": {"expr": "up{job=\"$job\"}"}}}}, {"spec": {"refId": "B", "hidden": true, "query": {"datasource": {"name": "${DS}"}, "spec": {"expr": "x"}}}}]}}}}, "b": {"kind": "Panel", "spec": {"data": {"spec": {"queries": [{"spec": {"refId": "A", "query": {"datasource": {"name": "${DS}"}, "spec": {"expr": "${job:json}"}}}}]}}}}, "c": {"kind": "Panel", "spec": {"data": {"spec": {"queries": [{"spec": {"refId": "A", "query": {"datasource": {"name": "${NOPE}"}, "spec": {"expr": "up"}}}}]}}}}, "d": {"kind": "Panel", "spec": {}}}, "layout": {}}
 [{"element": "a", "skip": null, "step": 36000, "ds": "vm", "expr": "up{job=\"j\"}", "n": 1}, {"element": "b", "skip": "unsupported variable format :json", "step": null, "ds": null, "expr": null, "n": 0}, {"element": "c", "skip": "unresolved datasource", "step": null, "ds": null, "expr": null, "n": 0}, {"element": "d", "skip": "no queries", "step": null, "ds": null, "expr": null, "n": 0}]
+
+# VictoriaLogs queries (by group) get LogsQL formatting; others don't.
+include "grafana"; [panel_requests(3600000; "now-1h"; "now") | .body.queries[] | [.datasource.uid, .expr]]
+{"variables": [{"spec": {"name": "v", "multi": true, "current": {"value": ["a", "b"]}}}], "elements": {"a": {"kind": "Panel", "spec": {"data": {"spec": {"queries": [{"spec": {"refId": "A", "query": {"group": "victoriametrics-logs-datasource", "datasource": {"name": "victorialogs"}, "spec": {"expr": "s:in($v)"}}}}, {"spec": {"refId": "B", "query": {"datasource": {"name": "vm"}, "spec": {"expr": "x{s=~\"$v\"}"}}}}]}}}}}, "layout": {}}
+[["victorialogs", "s:in(\"a\",\"b\")"], ["vm", "x{s=~\"(a|b)\"}"]]
 
 # --- grafana-outline --- #
 

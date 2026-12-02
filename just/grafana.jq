@@ -144,6 +144,38 @@ def interpolate($vars):
     | gsub("\\$\($var.key)(?![A-Za-z0-9_])";
       format_variable($var.value; null)));
 
+# Values of saved variable `$var` like the VictoriaLogs datasource sees
+# them: "All" -> [custom allValue], else every saved option. All w/o
+# either expands Grafana's live options: error (caller skips).
+def logsql_values($var):
+  if $var.all and ($var.all_value // "") != "" then [$var.all_value]
+  elif $var.all and ($var.options | length) == 0 then
+    error("LogsQL All w/o allValue or saved options")
+  elif $var.all then $var.options
+  else $var.values end;
+
+# `interpolate` for LogsQL, like the VictoriaLogs datasource (0.34):
+# `in($name)` -> `in("a","b")` (`in(*)` for `*` / `.*`, `in()` for an
+# empty scalar), other $name / ${name} -> values joined w/ " OR ",
+# ${name:fmt} as in `interpolate`. Its regex-context rule (`~"$name"` ->
+# `(a|b)`) is not mimicked: error (caller skips).
+# see: <victorialogs-datasource>/src/datasource.ts `interpolateString`
+def interpolate_logsql($vars):
+  reduce ($vars | to_entries[]) as $var (.;
+    "\\$(\\{\($var.key)\\}|\($var.key)(?![A-Za-z0-9_]))" as $ref
+    | if test("~\\s*(\"[^\"]*|[^\"\\s]*)\($ref)") then
+        error("LogsQL regex-context variable $\($var.key)")
+      else . end
+    | (if test($ref) then logsql_values($var.value) else [] end) as $values
+    | gsub("in\\(\\s*\($ref)\\s*\\)";
+      if $values == ["*"] or $values == [".*"] then "in(*)"
+      elif $values == [""] then "in()"
+      else "in(\($values | map(tojson) | join(",")))" end)
+    | gsub("\\$\\{\($var.key)(:(?<fmt>[^}]*))?\\}";
+      if .fmt == null then $values | join(" OR ")
+      else format_variable($var.value; .fmt) end)
+    | gsub("\\$\($var.key)(?![A-Za-z0-9_])"; $values | join(" OR ")));
+
 # One /api/ds/query request per panel of the input spec, like the browser
 # would send for time range `$from`..`$to` (see time_ms) at `$now` (epoch
 # ms): {element, title, body} or {element, title, skip}. The step mimics a
@@ -169,8 +201,11 @@ def panel_requests($now; $from; $to):
           ($vars[ltrimstr("${") | ltrimstr("$") | rtrimstr("}")]
             .values[0]?)
         else . end) as $ds_uid
+      | (.query.group == "victoriametrics-logs-datasource") as $logsql
       | (.query.spec // {}
-          | walk(if type == "string" then interpolate($vars) else . end))
+          | walk(if type != "string" then .
+              elif $logsql then interpolate_logsql($vars)
+              else interpolate($vars) end))
         + {refId: .refId, datasource: {uid: $ds_uid},
            intervalMs: $interval_ms,
            maxDataPoints: ($opts.maxDataPoints // 1000)}]
