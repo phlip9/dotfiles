@@ -2,8 +2,8 @@
 #
 # System, template, PID 1, and per-user entries exercise journal transforms;
 # a fake coredump entry checks that `COREDUMP_ENVIRON` is dropped. Oversized
-# entries exercise both read-time and serialized-line bounds.
-# A clean Alloy restart must resume without losing or replaying entries.
+# entries exercise both read-time and serialized-line bounds. A clean Alloy
+# restart must resume without losing or replaying entries.
 # see: nixos/mods/o11y/collector/logs.nix
 {
   name = "o11y-logs-collector";
