@@ -22,6 +22,7 @@
     # See: <../../doc/SECURE-BOOT.md>
     limine = {
       enable = true;
+      enableNg = true;
       efiSupport = true;
       secureBoot.enable = true;
       maxGenerations = 8;
