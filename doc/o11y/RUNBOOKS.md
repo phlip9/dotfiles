@@ -38,7 +38,7 @@
 
 ## Add a collector host
 
-For a NixOS host `<host>` that pushes metrics + profiles to sauna. Needs
+For a NixOS host `<host>` that pushes metrics + profiles + logs to sauna. Needs
 sops-nix on `<host>` (see doc/SECRETS.md).
 
 1. Generate the host's ingest password + its htpasswd line:
@@ -83,6 +83,7 @@ sops-nix on `<host>` (see doc/SECRETS.md).
    services.phlip9-o11y.collector = {
      enable = true;
      profiling.enable = true;
+     logs.enable = true;
      remote = {
        url = "https://sauna.phlip9.com/o11y";
        passwordFile = config.sops.secrets.o11y-ingest-password.path;
@@ -94,32 +95,77 @@ sops-nix on `<host>` (see doc/SECRETS.md).
    ];
    ```
 
-6. Deploy sauna, then `<host>`:
+6. Deploy sauna:
 
    ```bash
    $ just deploy sauna
-   # on <host>
-   $ nor switch
    ```
 
-7. Check on `<host>`:
+7. Deploy `<host>` and check:
 
    ```bash
+   $ nors
+
    $ systemctl status vmagent alloy
    $ curl -s http://127.0.0.1:8429/metrics \
        | grep -E '^vmagent_remotewrite_(requests_total|samples_dropped_total)'
    $ curl -s http://127.0.0.1:12345/metrics \
        | grep -E '^pyroscope_write_(sent|dropped)_profiles_total'
+   $ curl -s http://127.0.0.1:12345/metrics \
+       | grep -E '^loki_write_(sent|dropped)_entries_total'
    ```
 
-   Expect `requests_total` w/ `status_code="2XX"` growing, and the dropped
-   counters at 0.
+   Expect `requests_total` w/ `status_code="2XX"` and `sent` counters growing,
+   and the dropped counters at 0 (or absent).
 
-8. Check in Grafana: pick `<host>` in the `instance` variable of "Node
-   Exporter Full" and "Profiling".
+8. Check in Grafana: pick `<host>` in the `instance` variable of "Node Exporter
+   Full" and "Profiling". Explore > `VictoriaLogs`: `{host_name="<host>"}`.
 
 9. To also alert on `<host>` (always-on hosts only), add it to
    `services.phlip9-o11y.server.alerting.instances` on sauna.
+
+---
+
+## Logs: check ingestion
+
+On sauna. Expected hosts: `sauna`, `phlipdesk`.
+
+1. Newest entry, lag (s), and rows per host over the last day (a host w/ zero
+   rows is missing from the output):
+
+   ```bash
+   $ curl -sS http://127.0.0.1:9428/select/logsql/query \
+       -d start=-1d -d end=now --data-urlencode 'query=*
+         | stats by (host_name) max(_time) as last, count() as rows
+         | math round((now() - last) / 1e9) as lag_s'
+   ```
+
+   Expect `lag_s` < ~10 for sauna, < ~30 for an awake remote host.
+
+2. Scrapes over the last 5m, expect `1` for `alloy` on each expected host and
+   `victorialogs` on sauna:
+
+   ```bash
+   $ curl -sS http://127.0.0.1:8428/api/v1/query --data-urlencode \
+       'query=last_over_time(up{job=~"alloy|victorialogs"}[5m])' \
+       | jq -c '.data.result[] | [.metric.job, .metric.instance, .value[1]]'
+   ```
+
+3. Drop + retry counters over the last day, per host:
+
+   ```bash
+   $ curl -sS http://127.0.0.1:8428/api/v1/query --data-urlencode 'query=
+       sum by (instance, __name__, reason, error) (increase({__name__=~
+       "loki_.*(dropped|retries|errors|truncated).*_total|vl_rows_dropped_total"
+       }[1d]) keep_metric_names)' \
+       | jq -c '.data.result[] | [.metric[], .value[1]]'
+   ```
+
+   Expect 0 everywhere except `loki_write_batch_retries_total` (server
+   restarts, host suspend). A missing series = never incremented, if step 2
+   shows the host up.
+
+---
 
 ## Git Sync setup
 
@@ -231,3 +277,6 @@ Setup secrets used by alerting.
 3. In the dotfiles repo run e.g. `claude`, approve the project MCP server
    `grafana` once, then `claude mcp list` -> `grafana ... connected`. Ask for
    `user_info`. Expect service account `phlipdesk`, role Editor.
+
+4. Logs: ask for `list_loki_label_values` w/ datasource `victorialogs`, label
+   `host_name`, last day. Expect `sauna` and `phlipdesk`.
