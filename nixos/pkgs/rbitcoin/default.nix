@@ -5,7 +5,9 @@
 # upstream's static musl release build.
 {
   callPackage,
+  cmake,
   lib,
+  pkg-config,
   pkgs,
   sources,
 }:
@@ -67,6 +69,12 @@ let
     inherit (rbitcoin) src version;
     pname = "rbitcoin";
     strictDeps = true;
+    # Upstream's `nix/rbitcoin.nix` needs `cmake` (for `libmimalloc-sys2`) and
+    # `pkg-config`.
+    nativeBuildInputs = [
+      cmake
+      pkg-config
+    ];
     CARGO_PROFILE = "test";
     cargoExtraArgs = toString [
       "--locked"

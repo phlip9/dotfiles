@@ -157,8 +157,8 @@
         return rpc(node1, "getbestblockhash")
 
     def scripthash(script: str) -> str:
-        """Electrum/Esplora scripthash of a hex script."""
-        return hashlib.sha256(bytes.fromhex(script)).digest()[::-1].hex()
+        """Esplora scripthash of a hex script: unreversed SHA256."""
+        return hashlib.sha256(bytes.fromhex(script)).hexdigest()
 
     def wait_for_tip(node, tip: str) -> None:
         """Wait for the node's best block to reach `tip`."""
