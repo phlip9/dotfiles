@@ -461,6 +461,14 @@ class WriteGuard:
         re.compile(r"/api/ds/query"),
         re.compile(r"/apis/features\.grafana\.app/[^/]+/namespaces/[^/]+"
                    r"/ofrep/v1/evaluate/flags(/.*)?"),
+        # VictoriaLogs query variable options (field_values), POSTed to the
+        # datasource's resource handler. Only the lookup a resave was shown
+        # to send; the read-only query listener behind it serves only
+        # `/select/logsql/*` reads.
+        #
+        # see: nixos/mods/o11y/server/logs.nix
+        re.compile(r"/api/datasources/uid/victorialogs/resources"
+                   r"/select/logsql/field_values"),
     )
 
     def __init__(self, uid: str) -> None:
