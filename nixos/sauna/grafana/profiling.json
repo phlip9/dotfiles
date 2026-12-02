@@ -258,6 +258,80 @@
           }
         }
       },
+      "logs-units": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "victorialogs"
+                      },
+                      "group": "victoriametrics-logs-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "expr": "{host_name=\"$instance\", service_name in(\"alloy\",\"pyroscope\",\"systemd\")} (NOT service_name:=\"systemd\" OR UNIT:in(\"alloy.service\",\"pyroscope.service\")) | fields _time, _stream, _stream_id, level, service_name, _SYSTEMD_UNIT, _SYSTEMD_USER_UNIT, SYSLOG_IDENTIFIER, _PID, _msg",
+                        "maxLines": 200,
+                        "queryType": "instant"
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "Newest 200 journal entries of alloy.service, pyroscope.service on $instance, plus systemd's start/stop/exit lines about them. Alloy also ships the journal; pyroscope only runs on the server. Panel link: the Logs dashboard for these units.",
+          "id": 20,
+          "links": [
+            {
+              "title": "Logs dashboard",
+              "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=alloy\u0026var-service_name=pyroscope"
+            }
+          ],
+          "title": "Logs",
+          "vizConfig": {
+            "group": "logs",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+              },
+              "options": {
+                "dedupStrategy": "none",
+                "displayedFields": [
+                  "service_name",
+                  "___LOG_LINE_BODY___"
+                ],
+                "enableInfiniteScrolling": false,
+                "enableLogDetails": true,
+                "prettifyLogMessage": false,
+                "showCommonLabels": false,
+                "showControls": false,
+                "showFieldSelector": false,
+                "showLabels": false,
+                "showLevel": true,
+                "showTime": true,
+                "sortOrder": "Descending",
+                "timestampResolution": "ms",
+                "unwrappedColumns": false,
+                "wrapLogMessage": true
+              }
+            },
+            "version": "13.3.1"
+          }
+        }
+      },
       "stat-disk": {
         "kind": "Panel",
         "spec": {
@@ -2628,6 +2702,33 @@
                 }
               },
               "title": "Pipeline metrics"
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
+              "collapse": true,
+              "layout": {
+                "kind": "GridLayout",
+                "spec": {
+                  "items": [
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "logs-units"
+                        },
+                        "height": 12,
+                        "width": 24,
+                        "x": 0,
+                        "y": 0
+                      }
+                    }
+                  ]
+                }
+              },
+              "title": "Logs"
             }
           }
         ]
