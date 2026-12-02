@@ -60,9 +60,6 @@ fix (phlipPkgsNixos: {
   # matugen-themes - config templates for matugen-generated color schemes
   matugen-themes = callPackage ./matugen-themes.nix { };
 
-  # mcp-grafana 2.3.0 for VictoriaLogs fixes in the loki tools
-  mcp-grafana = callPackage ./mcp-grafana.nix { };
-
   # mpv with patched umpv
   mpv = callPackage ./mpv { };
 

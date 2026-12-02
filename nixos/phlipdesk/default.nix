@@ -423,7 +423,7 @@
     pkgs.efibootmgr
 
     # mcp-grafana - Grafana MCP server for claude code (see .mcp.json)
-    phlipPkgsNixos.mcp-grafana
+    pkgs.mcp-grafana
 
     # nvtop
     pkgs.nvtop

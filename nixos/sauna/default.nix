@@ -7,7 +7,6 @@
 {
   config,
   lib,
-  phlipPkgsNixos,
   pkgs,
   ...
 }:
@@ -270,7 +269,7 @@ in
 
   environment.systemPackages = [
     # mcp-grafana - Grafana MCP server for claude code (see .mcp.json)
-    phlipPkgsNixos.mcp-grafana
+    pkgs.mcp-grafana
   ];
 
   # build aarch64-darwin derivations on phliptop-mbp when available
