@@ -2,6 +2,7 @@
 { config, ... }:
 
 let
+  hosts = import ../../nix/hosts.nix;
   zone = config.data.cloudflare_zone.phlip9_com;
   zone_id = zone "id";
   account_id = zone "account.id";
@@ -202,7 +203,7 @@ in
       inherit zone_id;
       name = "sauna.phlip9.com";
       type = "A";
-      content = "95.217.195.225";
+      content = hosts.sauna.ipv4;
       ttl = 1; # automatic
       proxied = false;
       comment = "Hetzner bare metal machine";
@@ -211,7 +212,7 @@ in
       inherit zone_id;
       name = "sauna.phlip9.com";
       type = "AAAA";
-      content = "2a01:4f9:4a:52de::2";
+      content = hosts.sauna.ipv6;
       ttl = 1; # automatic
       proxied = false;
       comment = "Hetzner bare metal machine";

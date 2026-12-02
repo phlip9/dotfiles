@@ -11,6 +11,9 @@
   ...
 }:
 
+let
+  sauna = (import ../../nix/hosts.nix).sauna;
+in
 {
   imports = [
     ./hardware.nix
@@ -57,13 +60,13 @@
   networking.interfaces.eno1 = {
     ipv4.addresses = [
       {
-        address = "95.217.195.225";
+        address = sauna.ipv4;
         prefixLength = 26;
       }
     ];
     ipv6.addresses = [
       {
-        address = "2a01:4f9:4a:52de::2";
+        address = sauna.ipv6;
         prefixLength = 64;
       }
     ];
@@ -514,11 +517,10 @@
       address = "::";
       openFirewall = true;
       maxInbound = 64;
-      # Self-announce public IPs (IPv6 first). Keep in sync w/ DNS.
-      # see: ops/zone/phlip9.com.nix
+      # Self-announce public IPs (IPv6 first).
       externalIp = [
-        "2a01:4f9:4a:52de::2"
-        "95.217.195.225"
+        sauna.ipv6
+        sauna.ipv4
       ];
     };
     # Loopback only, for local wallets + tools: no TLS or auth. Grafana has
