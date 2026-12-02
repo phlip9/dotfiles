@@ -300,7 +300,6 @@
       "input"
       "networkmanager"
       "plugdev"
-      "transmission"
       "video"
       "wheel"
     ];
@@ -479,12 +478,25 @@
 
   # # transmission torrents
   # # - ui: http://localhost:9091
-  # # - downloads: /var/lib/transmission/Downloads
+  # # - downloads: /mnt/phlipdisk3/Downloads
   # services.transmission = {
   #   enable = true;
   #   package = pkgs.transmission_4;
-  #   downloadDirPermissions = "775";
+  #   user = "phlip9";
+  #   group = "users";
+  #   settings = {
+  #     download-dir = "/mnt/phlipdisk3/Downloads";
+  #     incomplete-dir = "/mnt/phlipdisk3/Downloads/.incomplete";
+  #   };
   # };
+  # systemd.tmpfiles.rules =
+  #   let
+  #     s = config.services.transmission.settings;
+  #   in
+  #   [
+  #     "d ${s.download-dir} 0755 phlip9 users -"
+  #     "d ${s.incomplete-dir} 0755 phlip9 users -"
+  #   ];
 
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions
