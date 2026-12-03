@@ -74,10 +74,14 @@ let
   queryHost = lib.head (lib.splitString ":" queryAddr);
   queryPort = lib.toInt (lib.last (lib.splitString ":" queryAddr));
 
-  # VL read endpoints used by the Grafana plugin (0.33.1) and mcp-grafana
-  # (2.3.0); local agents query raw VL directly. Excludes `/select/tenant_ids`
-  # (datasource is provisioned), `/select/vmui/*`, and `/select/vmalert/*`.
-  # Plugin >= 0.35 also needs `/select/buildinfo`.
+  # VL read endpoints used by the Grafana plugin (0.34.0) and mcp-grafana
+  # (2.3.0); local agents query raw VL directly.
+  #
+  # Excludes `/select/tenant_ids` (datasource is provisioned),
+  # `/select/vmui/*`, and `/select/vmalert/*`.
+  #
+  # Unreleased plugin main (after 0.34.0) also needs `/select/buildinfo`.
+  #
   # see: <VictoriaLogs>/app/vlselect/main.go `processSelectRequest`
   # see: <victorialogs-datasource>/pkg/plugin/{query,datasource}.go
   # see: <mcp-grafana>/tools/loki_backend_victorialogs.go
