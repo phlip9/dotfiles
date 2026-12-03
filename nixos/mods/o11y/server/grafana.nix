@@ -367,7 +367,7 @@ in
           allow_org_create = false;
         };
 
-        snapshots.enable = false;
+        snapshots.enabled = false;
 
         # Deprecated Azure/SigV4 migration; logs an error on start without the
         # core `prometheus` plugin.
