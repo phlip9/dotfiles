@@ -732,7 +732,7 @@
                         "value": [
                           {
                             "title": "Node Exporter Full",
-                            "url": "/d/rYdddlPWk?${__url_time_range}"
+                            "url": "/d/rYdddlPWk?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       },
@@ -1274,7 +1274,7 @@
                         "value": [
                           {
                             "title": "NGINX",
-                            "url": "/d/MsjffzSZz?${__url_time_range}"
+                            "url": "/d/MsjffzSZz?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -1291,7 +1291,7 @@
                         "value": [
                           {
                             "title": "Nix CI",
-                            "url": "/d/nix-ci?${__url_time_range}"
+                            "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -1308,7 +1308,7 @@
                         "value": [
                           {
                             "title": "Nix CI",
-                            "url": "/d/nix-ci?${__url_time_range}"
+                            "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -1325,7 +1325,7 @@
                         "value": [
                           {
                             "title": "Postgres Overview",
-                            "url": "/d/wGgaPlciz?${__url_time_range}"
+                            "url": "/d/wGgaPlciz?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -1342,7 +1342,7 @@
                         "value": [
                           {
                             "title": "VictoriaMetrics",
-                            "url": "/d/wNf0q_kZk_vm?${__url_time_range}"
+                            "url": "/d/wNf0q_kZk_vm?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -1359,7 +1359,7 @@
                         "value": [
                           {
                             "title": "Profiling",
-                            "url": "/d/profiling?${__url_time_range}"
+                            "url": "/d/profiling?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3007,7 +3007,7 @@
                         "value": [
                           {
                             "title": "NGINX",
-                            "url": "/d/MsjffzSZz?${__url_time_range}"
+                            "url": "/d/MsjffzSZz?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3024,7 +3024,7 @@
                         "value": [
                           {
                             "title": "Nix CI",
-                            "url": "/d/nix-ci?${__url_time_range}"
+                            "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3041,7 +3041,7 @@
                         "value": [
                           {
                             "title": "Nix CI",
-                            "url": "/d/nix-ci?${__url_time_range}"
+                            "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3058,7 +3058,7 @@
                         "value": [
                           {
                             "title": "Postgres Overview",
-                            "url": "/d/wGgaPlciz?${__url_time_range}"
+                            "url": "/d/wGgaPlciz?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3075,7 +3075,7 @@
                         "value": [
                           {
                             "title": "VictoriaMetrics",
-                            "url": "/d/wNf0q_kZk_vm?${__url_time_range}"
+                            "url": "/d/wNf0q_kZk_vm?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3092,7 +3092,7 @@
                         "value": [
                           {
                             "title": "Profiling",
-                            "url": "/d/profiling?${__url_time_range}"
+                            "url": "/d/profiling?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
@@ -3109,7 +3109,7 @@
                         "value": [
                           {
                             "title": "Node Exporter Full",
-                            "url": "/d/rYdddlPWk?${__url_time_range}"
+                            "url": "/d/rYdddlPWk?${__url_time_range}\u0026${instance:queryparam}"
                           }
                         ]
                       }
