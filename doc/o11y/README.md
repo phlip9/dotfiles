@@ -10,6 +10,8 @@
   - [vmagent](#vmagent-scraper)
   - [VictoriaMetrics](#victoriametrics-metrics-storage)
   - [Grafana](#grafana-dashboards)
+  - [VictoriaLogs](#victorialogs-log-storage)
+  - [Alloy](#alloy-profiles--logs-shipper)
   - [nginx](#nginx-tls-termination--reverse-proxy)
   - [Ingest](#ingest-from-remote-collectors)
 - [Secrets](#secrets)
@@ -21,6 +23,10 @@
   - [Silence](#silence)
 - [Profiling](#profiling)
   - [Query profiles from the CLI](#query-profiles-from-the-cli)
+- [Logs](#logs)
+  - [Delivery](#delivery)
+  - [Redaction and access](#redaction-and-access)
+  - [Query logs](#query-logs)
 - [Future Work](#future-work)
 - [Runbooks](RUNBOOKS.md)
 
@@ -29,8 +35,9 @@
 - Single-node metrics storage + visualization; other hosts push to it
 - Continuous profiling of every process: on-CPU + off-CPU, symbolized, flame
   graphs in Grafana. < 5% CPU
+- Journal logs of every collector host, searchable in one place
 - Up to 1 TiB storage, 1-3 months retention
-- Metrics + profiles are non-critical: no backups or redundancy
+- Metrics, profiles, logs are non-critical: no backups or redundancy
 - Secure by default: all services on localhost, only nginx public
 - Use existing NixOS modules
 - Secrets via sops-nix
@@ -39,7 +46,6 @@
 ## Non-Goals
 
 - High availability, clustering, or replication
-- Log aggregation (Loki, etc.) - separate concern
 
 ## Architecture
 
@@ -52,31 +58,29 @@ nginx (443, TLS/ACME)
     |    POST /o11y/metrics/api/v1/write
     |      -> victoriametrics /api/v1/write?extra_label=instance=<user>
     |    POST /o11y/profiles/push.v1.PusherService/Push -> pyroscope
+    |    POST /o11y/logs/insert/loki/api/v1/push
+    |      -> victorialogs /insert/loki/api/v1/push?<pinned query>
     v
 grafana (127.0.0.1:3000)
-    | MetricsQL queries                 | profile queries
-    v                                   v
-victoriametrics (127.0.0.1:8428)    pyroscope (127.0.0.1:4040)
-    ^ <-- vmalert rules,                ^ push, see Profiling
-    |     see Alerting                  |
-    | remote write                      alloy (127.0.0.1:12345, eBPF)
+    | MetricsQL           | profile queries   | LogsQL
+    |                     |                   v
+    |                     |                 nginx query listener
+    |                     |                   | (127.0.0.1:9429, read-only)
+    v                     v                   v
+victoriametrics       pyroscope           victorialogs
+(127.0.0.1:8428)      (127.0.0.1:4040)    (127.0.0.1:9428)
+    ^ <-- vmalert rules,  ^ push, see         ^ Loki push, see Logs
+    |     see Alerting    |   Profiling       |
+    |                     +------ alloy ------+
+    |                       (127.0.0.1:12345, eBPF profiler + journal)
+    | remote write
     | (/api/v1/write)
     |
 vmagent (127.0.0.1:8429)
     | scrape (1m interval)
     +-- vmagent           localhost:8429/metrics
     +-- victoriametrics   localhost:8428/metrics
-    +-- grafana           localhost:3000/metrics
-    +-- node-exporter     localhost:9100/metrics
-    +-- nginx-exporter    localhost:9113/metrics
-    +-- postgres-exporter localhost:9187/metrics
-    +-- nixbot            https://127.0.0.1:443/metrics
-    +-- niks3             [::1]:5751/metrics
-    +-- rbitcoin          localhost:9332/metrics
-    +-- vmalert           localhost:8880/metrics
-    +-- alertmanager      localhost:9093/metrics
-    +-- pyroscope         localhost:4040/metrics
-    +-- alloy             localhost:12345/metrics
+    # ...
     +-- blackbox          localhost:9115/probe?target=<https url>
 ```
 
@@ -97,20 +101,26 @@ DNS: `grafana.phlip9.com`, ingest on `sauna.phlip9.com`
 | `nixos/mods/o11y/server/alertmanager.tmpl` | Discord message templates |
 | `nixos/mods/o11y/server/tests/rules.yml` | Rule unit tests (vmalert-tool) |
 | `nixos/mods/o11y/server/pyroscope.nix` | Server: Pyroscope |
+| `nixos/mods/o11y/server/logs.nix` | Server: VictoriaLogs, read-only query listener |
 | `nixos/mods/o11y/server/ingest.nix` | Server: nginx ingest for remote collectors |
 | `nixos/mods/o11y/collector/default.nix` | Collector: vmagent, node/nginx/postgres exporters |
-| `nixos/mods/o11y/collector/lib.nix` | Scrape target helpers, ingest URL layout |
+| `nixos/mods/o11y/collector/lib.nix` | Scrape target helpers, ingest + log push URLs, `service_name` rules |
 | `nixos/mods/o11y/collector/nixos-exporter.nix` | Collector: nixos-exporter |
-| `nixos/mods/o11y/collector/alloy.nix` | Collector: Alloy eBPF profiler |
-| `nixos/pkgs/grafana-alloy/` | Alloy (ahead of nixpkgs) |
+| `nixos/mods/o11y/collector/alloy.nix` | Collector: shared Alloy unit |
+| `nixos/mods/o11y/collector/profiling.nix` | Collector: Alloy eBPF profiler |
+| `nixos/mods/o11y/collector/logs.nix` | Collector: Alloy journal shipper |
+| `nixos/pkgs/grafana-alloy/` | Alloy (ahead of nixpkgs) + our patches |
 | `nixos/pkgs/grafana-pyroscope-datasource/` | Grafana Pyroscope datasource |
 | `nixos/tests/o11y.nix` | NixOS container test |
 | `nixos/tests/o11y-alerting.nix` | NixOS container test: alert delivery |
 | `nixos/tests/o11y-alerting-unit.nix` | Offline check: rules + routing |
 | `nixos/tests/o11y-profiling.nix` | NixOS container test: Pyroscope |
 | `nixos/tests/o11y-profiling-ebpf.nix` | NixOS VM test: Alloy eBPF end to end |
+| `nixos/tests/o11y-logs.nix` | NixOS container test: VictoriaLogs + Grafana read path |
+| `nixos/tests/o11y-logs-collector.nix` | NixOS container test: journal -> Alloy -> VictoriaLogs |
 | `nixos/tests/o11y-ingest.nix` | NixOS container test: ingest + remote collector |
 | `nixos/tests/lib/o11y-ingest.nix` | Test fixtures: self-signed cert, htpasswd |
+| `nixos/tests/lib/journal-emit.py` | Test fixture: write journal entries from a unit |
 | `nixos/sauna/default.nix` | NixOS machine config |
 | `nixos/sauna/grafana/` | Dashboards (Git Sync manifests) |
 | `.mcp.json` | `mcp-grafana` config for agents (points them at the skill) |
@@ -121,11 +131,13 @@ DNS: `grafana.phlip9.com`, ingest on `sauna.phlip9.com`
 
 NixOS module `services.phlip9-o11y`. Roles:
 
-- `server`: VictoriaMetrics, Grafana, vmalert + Alertmanager, Pyroscope,
-  blackbox probes, ingest endpoint for remote collectors (`server.ingest`).
+- `server`: VictoriaMetrics, Grafana, vmalert + Alertmanager, Pyroscope
+  (`server.profiling`), VictoriaLogs (`server.logs`), blackbox probes, ingest
+  endpoint for remote collectors (`server.ingest`).
 - `collector`: exporters, vmagent + scrape jobs (`collector.scrapeConfigs`),
-  Alloy. Pushes to either server on same host (default: loopback + no auth), or
-  `collector.remote` ingest endpoint over HTTPS w/ basic auth.
+  Alloy (`collector.profiling`, `collector.logs`). Pushes to either server on
+  same host (default: loopback + no auth), or `collector.remote` ingest
+  endpoint over HTTPS w/ basic auth.
 
 ### vmagent (scraper)
 
@@ -172,14 +184,47 @@ NixOS module: `services.grafana`
 Config:
 - Listen: `127.0.0.1:3000`
 - Database: sqlite3 (single user, no need for postgres)
-- Provisioned datasources: VictoriaMetrics (default), Alertmanager, Pyroscope
+- Provisioned datasources: VictoriaMetrics (default), Alertmanager, Pyroscope,
+  VictoriaLogs
 - Sops secrets via `$__file{path}` provider
 - Disable sign-up, disable gravatar, disable analytics
+
+### VictoriaLogs (log storage)
+
+Single-node log database. Ingests Loki push, queried w/ LogsQL. No auth;
+same loopback trust model as VictoriaMetrics + Pyroscope.
+
+NixOS module: `services.victorialogs`, config in `server/logs.nix`
+
+- Listen: `127.0.0.1:9428` (insert, select, admin, `/metrics`)
+- Retention: `server.logs.retentionPeriod` = `90d`
+- Disk: best-effort 20 GiB cap (drops oldest days, keeps newest 2); read-only
+  below 10 GiB free on `/` (inserts get 429, shippers retry)
+- Memory: `MemoryMax=2G`, `GOMEMLIMIT=1536MiB`, `-memory.allowedBytes=1GiB`
+  (caches + query state; concurrent heavy pipes share half)
+- Delete APIs off; cluster RPC endpoints off
+- Query listener: nginx `127.0.0.1:9429`, Grafana's datasource URL. Only
+  allowlisted `/select/logsql/*` reads (GET/HEAD/POST), tenant pinned to 0:0,
+  live tails capped at 4, everything else 404.
+
+### Alloy (logs + profiles shipper)
+
+One Grafana Alloy per collector host runs Alloy pipelines.
+
+- journal shipper (`collector.logs`, see [Logs](#logs)).
+- eBPF profiler (`collector.profiling`, see [Profiling](#profiling)).
+
+Config in `collector/alloy.nix`.
+
+- Listen: `127.0.0.1:12345` (`/metrics`, `/-/ready`, UI; no auth)
+- Memory: `MemoryMax=2G`, `GOMEMLIMIT=1500MiB`.
+- `remote`: basic auth
 
 ### nginx (TLS termination + reverse proxy)
 
 - `grafana.phlip9.com` -> Grafana
 - ingest locations on an existing HTTPS-only vhost, see below
+- VictoriaLogs query listener on `127.0.0.1:9429`, see above
 
 ### Ingest (from remote collectors)
 
@@ -191,8 +236,20 @@ to it. To add a host, see [Add a collector host](RUNBOOKS.md#add-a-collector-hos
 
 - `POST /o11y/metrics/api/v1/write` -> VictoriaMetrics
   `/api/v1/write?extra_label=instance=<username>`
+- `POST /o11y/logs/insert/loki/api/v1/push` -> VictoriaLogs (if
+  `server.logs.enable`), w/ a pinned query string (`logsPush` in
+  `collector/lib.nix`, also used by sauna's own Alloy):
+  `/insert/loki/api/v1/push?_stream_fields=host_name,service_name`
+  `&extra_fields=host_name=<username>&_msg_field=MESSAGE`
+  `&ignore_fields=job,COREDUMP_ENVIRON`
+  - Client query args + headers are dropped; tenant pinned to 0:0.
+  - Format gate: `Content-Type: application/x-protobuf` + `Content-Encoding:
+    snappy` (Alloy's wire format), else 415 before auth.
+  - Body <= 2 MiB on the wire, <= 4 MiB decoded (`-loki.maxRequestSize`).
 - `POST /o11y/profiles/push.v1.PusherService/Push` -> Pyroscope (if
   `server.profiling.enable`)
+- Usernames must match `^[A-Za-z0-9_-]+$` (403 otherwise): they are
+  interpolated into upstream query strings.
 - Auth: nginx basic auth (TODO(phlip9): mTLS)
 - o11y server's own collector stays on loopback, w/o auth
 
@@ -352,7 +409,8 @@ unit, and pushes one pprof per (labels, profile type) every 15s to Pyroscope
 (127.0.0.1:4040, 30d retention), in one request per interval. Remote
 collectors push through the ingest endpoint (HTTPS, basic auth). Grafana:
 datasource `pyroscope`, Profiles Drilldown, `profiling` dashboard. Config:
-`nixos/mods/o11y/server/pyroscope.nix`, `nixos/mods/o11y/collector/alloy.nix`.
+`nixos/mods/o11y/server/pyroscope.nix`,
+`nixos/mods/o11y/collector/profiling.nix`.
 
 - Profile types: `process_cpu:cpu:nanoseconds:cpu:nanoseconds`,
   `offcpu:offcpu:nanoseconds::` (blocked time, sampled at p=0.02).
@@ -388,10 +446,127 @@ $ nix shell -f ~/dev/dotfiles pkgs.go -c \
     go tool pprof -symbolize=none -top tmp/nd.pprof
 ```
 
+## Logs
+
+Alloy (`loki.source.journal`, 127.0.0.1:12345) collects local journald logs
+and pushes as JSON lines to VictoriaLogs on sauna.
+
+Grafana: datasource `victorialogs`
+
+Config:
+- `nixos/mods/o11y/server/logs.nix`
+- `nixos/mods/o11y/collector/logs.nix`
+
+- One row per journal entry:
+  - Stream: `{host_name, service_name}`. `host_name` comes from the push URL
+    (sauna: its hostname; remote: the ingest username), never from the entry
+    (`_HOSTNAME` is a plain field). `service_name` = unit from
+    `_SYSTEMD_CGROUP`, same rules as profiles, `kernel` for the kernel ring
+    buffer, and the logs-only fallback `journal/unspecified` (sender exited
+    before journald read its cgroup, ex: `logger`).
+  - `_msg` = `MESSAGE`, `_time` = journal receive time, `level` = `PRIORITY`
+    0-7 as `emerg alert crit error warning notice info debug` (absent w/o
+    `PRIORITY`).
+  - Every other journal field under its raw name (`_SYSTEMD_UNIT`, `_PID`,
+    `_CMDLINE`, `_BOOT_ID`, ...), except `COREDUMP_ENVIRON` (see
+    [Redaction](#redaction-and-access)). Repeated fields collapse to one
+    value; empty values are dropped.
+- Naming: OpenTelemetry resource names in underscore spelling, `host_name` +
+  `service_name`, on logs and profiles. Metrics keep `instance`. All three
+  host labels default to the hostname (`collector.remote.username`,
+  `collector.profiling.hostLabel` can override), so they join.
+
+- Volume (2026-12-02, 2 hosts): ~62k rows/12h from sauna, ~12k from
+  phlipdesk per ~6h awake; 36x compression; 0.4-0.6 GB per 90d.
+- VictoriaLogs memory: 50 MB RSS steady, 179 MB peak while ingesting both
+  hosts' 12h backlog. The 2G cap bounds query blast radius, not ingest.
+- Alloy cost: +35-50 MB RSS, +0.005-0.013 cores per host.
+
+### Delivery
+
+Best-effort. We use the host's own journal as the buffer (`SystemMaxUse`: 1G on
+servers, 512M on desktops).
+
+Alloy maintains a read cursor in
+`/var/lib/alloy/data-alloy/loki.source.journal.host/positions.yml`.
+
+- When server down, 5xx, 429, network errors: Alloy retries forever (30s max
+  backoff). A full 10 MiB queue pauses the reader. No loss while the journal
+  still retains the backlog.
+- Alloy (re)start: resumes after its saved cursor, but never reads entries
+  older than `collector.logs.maxAge` (12h).
+- Accepted gaps (entries stay in the host journal while retained):
+  - The cursor advances when an entry is read, not when it's delivered.
+    Entries read but undelivered when Alloy stops are lost: a clean stop
+    drains for 15s, which expires against an unreachable or slow server.
+  - Other 4xx (401, 400, 413) drop the batch (`LogsDropped`).
+  - Size limits: fields > 256 KiB are truncated; entries > 1 MiB of fields
+    after that, or JSON lines > 1 MiB, are skipped (counted, not alerted:
+    [Logs: check ingestion](RUNBOOKS.md#logs-check-ingestion)).
+  - libsystemd decompresses a compressed field whole: a huge local entry can
+    OOM-restart Alloy; it repeats until a cursor past the entry was saved.
+  - Backlogs older than `maxAge` at Alloy start.
+- Duplicates: after a hard crash, the entries since the last saved cursor
+  (saved every ~10s). VictoriaLogs does not dedup, so recovering a gap also
+  re-ships everything after it.
+- Deploys restarting both Alloy and VictoriaLogs on sauna may drop the last
+  ~1s batch.
+
+### Redaction and access
+
+- Dropped at ingest: `COREDUMP_ENVIRON` (crashed process's full environment;
+  agents carry tokens in env). Exact-name field exclusion in VictoriaLogs
+  (`ignore_fields`), for rows ingested since the deploy that added it
+  (2026-12); earlier rows keep the field until they expire (90d). Case
+  variants, nested keys, and copies of the value in other fields are not
+  covered; journald field names are flat + uppercase, so Alloy's journal
+  lines never produce those.
+- Not redacted, by design: full command lines when present (`_CMDLINE`, sudo
+  `COMMAND=`), nginx access log query strings (incl. single-use OAuth `code`
+  + `state` on `/oauth2/callback`), file paths in `_CMDLINE`. A scan of all
+  75k rows on 2026-12-02 found no credential values; CLI secret flags are
+  file paths.
+- Readers: raw VictoriaLogs on sauna has no auth, so any local process on
+  sauna (agents, services w/o network sandboxing) can read every host's logs.
+  Grafana users w/ query access (Viewer+) read via the query listener. Wider
+  than the journal itself, which needs `systemd-journal`.
+- Writers: each ingest credential can only add rows under its own
+  `host_name`, but may set any other field.
+
+### Query logs
+
+LogsQL, not LogQL. Cheat sheet + mcp tool notes: the `grafana-dashboard`
+skill's "Logs" section.
+
+```bash
+# on sauna: raw VictoriaLogs, no auth
+$ VL=http://127.0.0.1:9428/select/logsql AUTH=
+# elsewhere, via the Grafana datasource proxy (read-only)
+$ VL=https://grafana.phlip9.com/api/datasources/proxy/uid/victorialogs/select/logsql
+$ AUTH="Authorization: Bearer $(cat ~/.config/grafana/mcp-sa-token)"
+
+# always pass start + end (default is all 90d)
+$ curl -sS -H "$AUTH" $VL/query -d start=-1h -d end=now -d limit=20 \
+    --data-urlencode 'query={host_name="sauna",service_name="nginx"}
+      level:in(emerg,alert,crit,error) | fields _time, level, _msg'
+# rows + errors per unit, last day
+$ curl -sS -H "$AUTH" $VL/query -d start=-1d -d end=now \
+    --data-urlencode 'query={host_name="phlipdesk"}
+      | stats by (service_name) count() as rows,
+          count() if (level:in(emerg,alert,crit,error)) as errs
+      | sort by (rows desc) | limit 15'
+```
+
+- Grafana: Explore > datasource `VictoriaLogs`, ex: `{host_name="sauna",
+  service_name="nginx"} level:=error`. Live tail works (4 at once, shared).
+- Agents: mcp-grafana `loki` tools (`query_loki_logs`, `query_loki_stats`,
+  `list_loki_label_names`, `list_loki_label_values`) w/ LogsQL in `logql`.
+- `{...}` matches only stream fields (`host_name`, `service_name`), w/ `=`,
+  `!=`, `=~`, `!~`. Any other field: `field:="x"`, `field:~"regex"`.
+
 ## Future Work
 
 - **Additional exporters**: SMART/NVMe wear (`exporters.smartctl`), nginx
   per-vhost status codes + latency (access log or VTS module).
-- **Log aggregation**: Loki + promtail, separate from metrics.
 - **Profiling**: size retention, `MemoryMax`, and `PyroscopeDiskHigh` from
   measured data; DWARF inline frames; app-side memory/mutex pprof.
