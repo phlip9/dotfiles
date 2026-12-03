@@ -180,11 +180,11 @@ sys.path.insert(0, ".agents/skills/grafana-dashboard/scripts")
 from dash import BARS, STATUS_COLORS, Dashboard, add_matcher, color, hidden, pos_delta, thresholds
 ```
 
-See the `scripts/dash.py` docstrings: `Dashboard.follow_overview`,
-`.stat`, `.timeseries`, `.panel` (any other viz, raw options), `.row`,
-`.write(path, uid=...)`, and `add_matcher`.
-It validates element refs + row widths and writes Grafana's own JSON
-formatting. Then:
+See the `scripts/dash.py` docstrings: `Dashboard.follow_overview`, `.stat`,
+`.timeseries`, `.panel` (any other viz, raw options), `.row`, `.write(path,
+uid=...)`, and `add_matcher`. For logs: [Logs panels](#logs-panels). It
+validates element refs + row widths and writes Grafana's own JSON formatting.
+Then:
 
 ```bash
 $ python3 tmp/<name>/gen.py           # writes tmp/<name>/<name>.json
@@ -318,6 +318,62 @@ Sync; old generator scripts are gone): edit it in place, never regenerate it.
    `just grafana-resave scratch-<x>`, and promote back into FILE first
    (Promote steps 1-2); after step 1, that diff is only your edit.
 
+## Logs panels
+
+LogsQL panels on VictoriaLogs (data shape: [Logs](#logs)). Reference:
+`nixos/sauna/grafana/logs.json`; per-unit rows: `nginx.json` "Logs",
+overview "Logs" row. Builders in `dash.py` (`Dashboard.logs`, `stat` /
+`timeseries` w/ `logs=...`, `logs_field_var`, `custom_var`, `text_var`,
+`logs_stream`, `logs_units`, `logs_link`, `LEVEL_ERRORS`, `LOG_FIELDS`).
+
+- Query: fixed datasource, no DS var: `{"kind": "DataQuery", "group":
+  "victoriametrics-logs-datasource", "version": "v0", "datasource":
+  {"name": "victorialogs"}, "spec": {"expr": "...", "queryType":
+  "instant", "maxLines": 200}}`. `queryType`: `instant` = lines,
+  `statsRange` = series of a `| stats by (f) ...` pipe per step (legend
+  `{{f}}`), `stats` = one value over the range (no sparkline). Avoid
+  `hits`: its legend is raw JSON. A UI resave doesn't touch query specs.
+- `statsRange` step = max(`queryOptions.interval`, range /
+  `maxDataPoints`). Empty buckets are gaps, not 0: use bars. Volume
+  (dense): 5m; error-level entries (sparse): 15m+. It rounds the range
+  out to whole steps: totals can include a few rows outside the range.
+- Top-N series: `f:in(<same filters> | top 10 by (f) | fields f)` before
+  `| stats by (f)` (subquery gets the panel range; a second scan). Skip
+  it where few values match (overview error-level chart).
+- Lines: `d.logs(...)`, expr ends `| fields ` + `LOG_FIELDS` (keeps
+  `_stream` + `_stream_id` for "Show context", drops `_CMDLINE` & co).
+  `displayedFields: ["service_name", "___LOG_LINE_BODY___"]` prints the
+  unit before each line; `level` colors it.
+- One unit's logs: `logs_units("nginx.service")` = its stream + PID 1's
+  lines about it (start/stop/exit status, stream `service_name="systemd"`,
+  field `UNIT`). Keep stream filters top-level, never under `OR`: only
+  a top-level `{...}` uses the stream index (~10x fewer blocks scanned).
+  Hide chatty lines explicitly, scoped to their unit (nix-ci:
+  `NOT (service_name:="nixbot" ~"GET /(metrics)? HTTP")`).
+- Variables: `logs_field_var` (plugin field_values over the range,
+  `allValue: "*"`) and `custom_var`: write `f in($var)` / `f:in($var)`
+  -> `in("a","b")`, All -> `in(*)`. Bare multi `$var` -> `a OR b`.
+  Free text: `(* $search)` keeps an empty box valid. It does not sandbox
+  the input: the plugin substitutes raw text, so `a) OR (b` escapes the
+  group and unbalanced input is a parse error.
+- Links to the logs dashboard: `logs_link(*service_names, level=...)` ->
+  `/d/logs?${__url_time_range}&${instance:queryparam}&var-service_name=..`
+  (values URL-encoded, ex: `nix-daemon%40`).
+- Pipeline counters that only exist after their first event (Alloy
+  `loki_process_dropped_lines_total`,
+  `loki_source_journal_target_parsing_errors_total`): `or vector(0)` in
+  stats; else EMPTY in `grafana-queries` (legit).
+- VictoriaLogs `vl_http_errors_total` has no series for Loki pushes or
+  `/select/logsql/*` reads (only other ingest + internal paths): no
+  failure signal for our traffic. Push failures: Alloy
+  `loki_write_request_duration_seconds_count` by `status_code`.
+- JSON lines (nixbot, grafana) keep their escapes in `_msg`: a phrase w/
+  a quote (`"HTTP/1.1\" 200"`) never matches `\"`. Use words or a scoped
+  `~"re"`.
+- `grafana-queries` mimics the plugin's variable expansion (`in($var)`,
+  `OR`). It skips panels w/ a regex-context var (`:~"$var"` -> `(a|b)`)
+  or All w/o allValue (live options).
+
 ## Profiles
 
 Continuous profiling: Alloy eBPF on every host samples all its processes
@@ -388,7 +444,8 @@ Continuous profiling: Alloy eBPF on every host samples all its processes
 
 Journal logs (system + user journals) of every collector host: Alloy
 `loki.source.journal` -> Loki push (sauna: loopback; others: HTTPS ingest)
--> VictoriaLogs on sauna (127.0.0.1:9428, 90d). No logs dashboards yet.
+-> VictoriaLogs on sauna (127.0.0.1:9428, 90d). Dashboard panels: see
+[Logs panels](#logs-panels).
 
 - Datasource: `{"type": "victoriametrics-logs-datasource", "uid":
   "victorialogs"}` (also the mcp `datasourceUid`). LogsQL, not LogQL.
@@ -398,9 +455,14 @@ Journal logs (system + user journals) of every collector host: Alloy
   (pinned from the ingest login; not `_HOSTNAME`), `service_name`
   (profiles' values + `kernel`, `journal/unspecified`), and every other
   journal field by name (`_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT`, `_PID`,
-  `_BOOT_ID`, `_TRANSPORT`, ...). Values come back as strings.
+  `_BOOT_ID`, `_TRANSPORT`, ...; `COREDUMP_ENVIRON` is dropped at ingest
+  since 2026-12, older rows keep it until expiry). Values come back as
+  strings.
 - Streams = `{host_name, service_name}`; `{...}` matches only these
   (`{_SYSTEMD_UNIT="x"}` is silently empty: use `_SYSTEMD_UNIT:="x"`).
+- `=`, `!=`, `=~`, `!~` are only valid inside `{...}` (regex anchored);
+  `service_name=~"a|b"` outside is a parse error. Any field outside:
+  `f:="x"`, `f:in("a","b")`, `f:~"re"` (RE2, unanchored: `^(a|b)$`).
 - Joins: `host_name` = metrics `instance`; `host_name` + `service_name`
   = profiles' labels.
 - Health (VictoriaMetrics): job `alloy` `loki_source_journal_*`,
@@ -413,12 +475,19 @@ Journal logs (system + user journals) of every collector host: Alloy
   "entry_too_large"}`), JSON lines > 1 MiB, incl. truncated entries
   (`loki_process_dropped_lines_total{reason="too_long"}`), backlog > 12h
   at Alloy (re)start. Neither oversize counter is part of `LogsDropped`.
-  Crash -> ~10s of duplicates.
+  Crash -> duplicates since the last saved cursor (~10s).
 - Cost: no default time range (all 90d). Pass both HTTP `start` + `end`
   (they intersect any `_time:` filter), then a stream filter, words, regex
-  last, `| fields` early. `limit` bounds output, not scan work.
-- Order: HTTP `limit` returns newest first only if no pipe prevents it
-  (`stats`, `stream_context`, bare `| limit`); else add `| sort`.
+  last, `| fields` early. HTTP `limit` w/ auto time ordering (see Order)
+  stops after the newest N; else it bounds output only, not scan work.
+  Concurrent `stats`/`sort`/`uniq` pipes share 512 MiB; past it a query
+  fails w/ a memory error: retry, or narrow the range.
+- Order: HTTP `limit=N` appends `| sort by (_time) desc | limit N` (newest
+  first) unless a pipe blocks it: `stats`, `sort`, `uniq`, `top`,
+  `stream_context`, `| limit`, `| offset`, `| fields` w/o `_time`, ...;
+  then the order is arbitrary: add your own `| sort`.
+  `sort_direction=asc` (needs `limit`) returns the oldest N, under the
+  same condition only.
 - Paths:
   1. sauna loopback, NDJSON: `VL=http://127.0.0.1:9428/select/logsql`.
      `query` (`query start end limit timeout`; time = RFC3339 `Z`, unix s,
@@ -427,9 +496,10 @@ Journal logs (system + user journals) of every collector host: Alloy
      `hits` `field=`), `stats_query`, `field_names`, `field_values`
      (`field`, `limit`), `streams`.
   2. mcp `loki` tools (2.3.0, LogsQL in `logql`, pass `startRfc3339` +
-     `endRfc3339`, default 1h): `query_loki_logs {limit}` (newest first,
-     default 10, max 500; keep the default direction, reverse locally:
-     `forward` on a full page drops the newest row),
+     `endRfc3339`, default 1h): `query_loki_logs {limit}` (newest N first,
+     default 10, max 500; `forward` only reverses that newest page, minus
+     its newest row on a full page, never the oldest matches: keep the
+     default, reverse locally, narrow `endRfc3339` for older rows),
      `list_loki_label_{names,values}` (any field), `query_loki_stats`
      (`entries` = rows of a filter-only query; w/ your own `| stats`, the
      sum of its numbers). No patterns; avoid `analyze_loki_labels`.
