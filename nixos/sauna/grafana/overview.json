@@ -1293,7 +1293,7 @@
               "transformations": []
             }
           },
-          "description": "Worst of each service's checks over the last 2m: DOWN, UNKNOWN (a check has no data), or UP. Checks for units the host doesn't have are hidden (a tile w/o checks left disappears), but only while its node-exporter is up: else UNKNOWN. History: the status timeline. Click a tile: detail dashboard.\n\n- **nginx**: nginx.service active + stub_status (nginx_up)\n- **paseo**: paseo + paseo-relay units active + both HTTPS probes\n- **nixbot**: nixbot.service active + scrape up + ci.phlip9.com probe\n- **niks3**: niks3.service active + scrape up + cache.phlip9.com probe\n- **postgres**: postgresql.service active + exporter can query it (pg_up)\n- **nix-daemon**: nix-daemon.socket active + nix-daemon.service not failed (the service is socket activated, so inactive is ok)\n- **github-webhook**: github-webhook.service active + sauna.phlip9.com/healthz probe\n- **grafana**: grafana.service active + scrape up + HTTPS probe + Git Sync repository health checks pass (\u003c 2 failed in 15m)\n- **metrics**: victoriametrics + vmagent units active + scrapes up (vmagent scrapes this host's exporters and remote-writes to victoriametrics: vmagent down -\u003e every check UNKNOWN)\n- **alerting**: vmalert + alertmanager units active + scrapes up + the Watchdog alert is being written (DOWN if not: the alert feed is stale). A dead pipeline also stops the healthchecks.io Watchdog pings\n- **profiling**: alloy + pyroscope units active + scrapes up\n- **logs**: victorialogs unit active + scrape up (the shipper, alloy, is checked by profiling)",
+          "description": "Worst of each service's checks over the last 2m: DOWN, UNKNOWN (a check has no data), or UP. Checks for units the host doesn't have are hidden (a tile w/o checks left disappears), but only while its node-exporter is up: else UNKNOWN. History: the status timeline. Click a tile: detail dashboard, or its units' logs.\n\n- **nginx**: nginx.service active + stub_status (nginx_up)\n- **paseo**: paseo + paseo-relay units active + both HTTPS probes\n- **nixbot**: nixbot.service active + scrape up + ci.phlip9.com probe\n- **niks3**: niks3.service active + scrape up + cache.phlip9.com probe\n- **postgres**: postgresql.service active + exporter can query it (pg_up)\n- **nix-daemon**: nix-daemon.socket active + nix-daemon.service not failed (the service is socket activated, so inactive is ok)\n- **github-webhook**: github-webhook.service active + sauna.phlip9.com/healthz probe\n- **grafana**: grafana.service active + scrape up + HTTPS probe + Git Sync repository health checks pass (\u003c 2 failed in 15m)\n- **metrics**: victoriametrics + vmagent units active + scrapes up (vmagent scrapes this host's exporters and remote-writes to victoriametrics: vmagent down -\u003e every check UNKNOWN)\n- **alerting**: vmalert + alertmanager units active + scrapes up + the Watchdog alert is being written (DOWN if not: the alert feed is stale). A dead pipeline also stops the healthchecks.io Watchdog pings\n- **profiling**: alloy + pyroscope units active + scrapes up\n- **logs**: victorialogs unit active + scrape up (the shipper, alloy, is checked by profiling)",
           "id": 1,
           "links": [],
           "title": "Services",
@@ -1370,6 +1370,10 @@
                           {
                             "title": "NGINX",
                             "url": "/d/MsjffzSZz?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: nginx",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=nginx"
                           }
                         ]
                       }
@@ -1387,6 +1391,10 @@
                           {
                             "title": "Nix CI",
                             "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: nixbot",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=nixbot"
                           }
                         ]
                       }
@@ -1404,6 +1412,10 @@
                           {
                             "title": "Nix CI",
                             "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: niks3",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=niks3"
                           }
                         ]
                       }
@@ -1421,6 +1433,10 @@
                           {
                             "title": "Postgres Overview",
                             "url": "/d/wGgaPlciz?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: postgresql",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=postgresql"
                           }
                         ]
                       }
@@ -1438,6 +1454,10 @@
                           {
                             "title": "VictoriaMetrics",
                             "url": "/d/wNf0q_kZk_vm?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: victoriametrics, vmagent",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=victoriametrics\u0026var-service_name=vmagent"
                           }
                         ]
                       }
@@ -1455,6 +1475,10 @@
                           {
                             "title": "Profiling",
                             "url": "/d/profiling?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: alloy, pyroscope",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=alloy\u0026var-service_name=pyroscope"
                           }
                         ]
                       }
@@ -1472,6 +1496,95 @@
                           {
                             "title": "Logs dashboard",
                             "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: victorialogs, alloy",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=victorialogs\u0026var-service_name=alloy"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "paseo"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: paseo, paseo-relay",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=paseo\u0026var-service_name=paseo-relay"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "nix-daemon"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: nix-daemon, nix-daemon@",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=nix-daemon\u0026var-service_name=nix-daemon%40"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "github-webhook"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: github-webhook",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=github-webhook"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "grafana"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: grafana",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=grafana"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "alerting"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: vmalert, alertmanager",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=vmalert\u0026var-service_name=alertmanager"
                           }
                         ]
                       }
@@ -3053,7 +3166,7 @@
               "transformations": []
             }
           },
-          "description": "Same worst-of checks as Services + host, per 2m step: red = DOWN, yellow = reboot required, empty = UNKNOWN (a check has no data). Checks for units the host didn't have at a step are left out, like on Services. Click a row: detail dashboard.",
+          "description": "Same worst-of checks as Services + host, per 2m step: red = DOWN, yellow = reboot required, empty = UNKNOWN (a check has no data). Checks for units the host didn't have at a step are left out, like on Services. Click a row: detail dashboard, or its units' logs (host: error-level entries).",
           "id": 5,
           "links": [],
           "title": "Status timeline",
@@ -3141,6 +3254,10 @@
                           {
                             "title": "NGINX",
                             "url": "/d/MsjffzSZz?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: nginx",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=nginx"
                           }
                         ]
                       }
@@ -3158,6 +3275,10 @@
                           {
                             "title": "Nix CI",
                             "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: nixbot",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=nixbot"
                           }
                         ]
                       }
@@ -3175,6 +3296,10 @@
                           {
                             "title": "Nix CI",
                             "url": "/d/nix-ci?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: niks3",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=niks3"
                           }
                         ]
                       }
@@ -3192,6 +3317,10 @@
                           {
                             "title": "Postgres Overview",
                             "url": "/d/wGgaPlciz?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: postgresql",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=postgresql"
                           }
                         ]
                       }
@@ -3209,6 +3338,10 @@
                           {
                             "title": "VictoriaMetrics",
                             "url": "/d/wNf0q_kZk_vm?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: victoriametrics, vmagent",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=victoriametrics\u0026var-service_name=vmagent"
                           }
                         ]
                       }
@@ -3226,6 +3359,10 @@
                           {
                             "title": "Profiling",
                             "url": "/d/profiling?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: alloy, pyroscope",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=alloy\u0026var-service_name=pyroscope"
                           }
                         ]
                       }
@@ -3243,6 +3380,10 @@
                           {
                             "title": "Logs dashboard",
                             "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: victorialogs, alloy",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=victorialogs\u0026var-service_name=alloy"
                           }
                         ]
                       }
@@ -3260,6 +3401,95 @@
                           {
                             "title": "Node Exporter Full",
                             "url": "/d/rYdddlPWk?${__url_time_range}\u0026${instance:queryparam}"
+                          },
+                          {
+                            "title": "Logs: error-level, all units",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-level=emerg\u0026var-level=alert\u0026var-level=crit\u0026var-level=error"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "paseo"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: paseo, paseo-relay",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=paseo\u0026var-service_name=paseo-relay"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "nix-daemon"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: nix-daemon, nix-daemon@",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=nix-daemon\u0026var-service_name=nix-daemon%40"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "github-webhook"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: github-webhook",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=github-webhook"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "grafana"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: grafana",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=grafana"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "alerting"
+                    },
+                    "properties": [
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Logs: vmalert, alertmanager",
+                            "url": "/d/logs?${__url_time_range}\u0026${instance:queryparam}\u0026var-service_name=vmalert\u0026var-service_name=alertmanager"
                           }
                         ]
                       }
