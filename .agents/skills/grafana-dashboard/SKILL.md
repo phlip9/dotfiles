@@ -10,8 +10,8 @@ description: Use before any Grafana work on grafana.phlip9.com, incl. every mcp-
 [Logs](#logs)) datasources, dashboards Git Sync'd from `master`. Basics apply
 to any Grafana work; the rest is for building and changing dashboards.
 
-Hosts (`instance=<host>` on metrics, `host=<host>` on profiles,
-`host_name=<host>` on logs):
+Hosts (`instance=<host>` on metrics, `host_name=<host>` on profiles and
+logs):
 
 - `sauna`: the server (VictoriaMetrics, Pyroscope, VictoriaLogs, Grafana,
   vmalert, Alertmanager, blackbox, all services) + its own collector.
@@ -331,8 +331,9 @@ Continuous profiling: Alloy eBPF on every host samples all its processes
 - Labels: `service_name` = systemd unit (`nginx`, `nix-daemon`,
   `getty@` for templates, `user-<name>` for sessions, `systemd` = PID 1,
   `ebpf/unspecified` = kernel threads + procs younger than one discovery
-  scan), `exe` = exe basename (`.foo-wrapped` -> `foo`), `host` = host
-  name (metrics' `instance`). No pid.
+  scan), `exe` = exe basename (`.foo-wrapped` -> `foo`), `host_name` =
+  host name (metrics' `instance`). No pid. Older profiles carry `host`
+  instead (renamed 2026-12, no backfill, 30d retention ages them out).
 - UI: Profiles Drilldown,
   `https://grafana.phlip9.com/a/grafana-pyroscope-app/explore?explorationType=flame-graph&var-dataSource=pyroscope&var-serviceName=<unit>&var-profileMetricId=<type id>`
   (+ `&from=..&to=..`; `explorationType=all` = service list). One unit
@@ -363,7 +364,7 @@ Continuous profiling: Alloy eBPF on every host samples all its processes
     `profileType`, `label`).
     The editor has no selector field. To scope it to a host, append a
     matcher to the profile type: `"profileTypeId":
-    "process_cpu:cpu:nanoseconds:cpu:nanoseconds\", host=\"$instance"`
+    "process_cpu:cpu:nanoseconds:cpu:nanoseconds\", host_name=\"$instance"`
     (profiling.json `service_name`). Works b/c the DS (plugin 13.0.10)
     builds `{__profile_type__="<profileTypeId>"}` and runs
     `templateSrv.replace` on it; the var refreshes on `$instance` change.
@@ -400,8 +401,8 @@ Journal logs (system + user journals) of every collector host: Alloy
   `_BOOT_ID`, `_TRANSPORT`, ...). Values come back as strings.
 - Streams = `{host_name, service_name}`; `{...}` matches only these
   (`{_SYSTEMD_UNIT="x"}` is silently empty: use `_SYSTEMD_UNIT:="x"`).
-- Joins: `host_name` = metrics `instance` = profiles `host`;
-  `service_name` = profiles' `service_name`.
+- Joins: `host_name` = metrics `instance`; `host_name` + `service_name`
+  = profiles' labels.
 - Health (VictoriaMetrics): job `alloy` `loki_source_journal_*`,
   `loki_write_*`, `loki_process_dropped_lines_total`; job `victorialogs`
   `vl_*`. Field values > 256 KiB are cut to 256 KiB

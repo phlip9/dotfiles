@@ -161,7 +161,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "groupBy": [],
-                        "labelSelector": "{service_name=~\"${service_name:raw}\", host=~\"$instance\"}",
+                        "labelSelector": "{service_name=~\"${service_name:raw}\", host_name=~\"$instance\"}",
                         "maxNodes": 16384,
                         "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds",
                         "queryType": "profile"
@@ -219,7 +219,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "groupBy": [],
-                        "labelSelector": "{service_name=~\"${service_name:raw}\", host=~\"$instance\"}",
+                        "labelSelector": "{service_name=~\"${service_name:raw}\", host_name=~\"$instance\"}",
                         "maxNodes": 16384,
                         "profileTypeId": "offcpu:offcpu:nanoseconds::",
                         "queryType": "profile"
@@ -863,7 +863,7 @@
                         "groupBy": [
                           "exe"
                         ],
-                        "labelSelector": "{service_name=~\"${service_name:raw}\", host=~\"$instance\"}",
+                        "labelSelector": "{service_name=~\"${service_name:raw}\", host_name=~\"$instance\"}",
                         "limit": 10,
                         "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds",
                         "queryType": "metrics"
@@ -985,7 +985,7 @@
                         "groupBy": [
                           "service_name"
                         ],
-                        "labelSelector": "{host=~\"$instance\"}",
+                        "labelSelector": "{host_name=~\"$instance\"}",
                         "limit": 10,
                         "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds",
                         "queryType": "metrics"
@@ -2764,7 +2764,7 @@
             "kind": "DataQuery",
             "spec": {
               "labelName": "service_name",
-              "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds\", host=\"$instance",
+              "profileTypeId": "process_cpu:cpu:nanoseconds:cpu:nanoseconds\", host_name=\"$instance",
               "refId": "PyroscopeVariableQueryEditor-VariableQuery",
               "type": "labelValue"
             },

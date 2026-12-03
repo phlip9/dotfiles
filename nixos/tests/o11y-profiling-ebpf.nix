@@ -830,14 +830,14 @@ in
             resp = pyro_post("LabelNames", {"matchers": [TARGET_SEL]})
             names = resp.get("names", [])
             print(f"label names: {names}")
-            assert {"service_name", "exe", "host"} <= set(names), names
+            assert {"service_name", "exe", "host_name"} <= set(names), names
             leaked = [
                 name for name in names
-                if name.startswith("__meta_") or "pid" in name
+                if name.startswith("__meta_") or "pid" in name or name == "host"
             ]
             assert not leaked, names
             assert label_values("exe", TARGET_SEL) == [UNIT], names
-            assert label_values("host", TARGET_SEL) == ["machine"], names
+            assert label_values("host_name", TARGET_SEL) == ["machine"], names
             services = label_values("service_name")
             print(f"service_name values: {services}")
             assert "alloy" in services, services

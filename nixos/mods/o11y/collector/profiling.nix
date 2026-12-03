@@ -163,7 +163,7 @@ let
         max_backoff_period  = "4s"
       }
       external_labels = {
-        host = ${alloyLit cfgP.hostLabel},
+        host_name = ${alloyLit cfgP.hostLabel},
       }
     }
   '';
@@ -234,13 +234,16 @@ in
       '';
     };
 
-    # Keep in sync with `host=~"$instance"` in Grafana dashboards.
+    # `host_name` matches logs (OpenTelemetry resource names, underscore
+    # spelling). Keep in sync with `host_name=~"$instance"` in Grafana
+    # dashboards.
+    #
     # see: nixos/sauna/grafana/profiling.json
     hostLabel = lib.mkOption {
       type = lib.types.str;
       default = config.networking.hostName;
       defaultText = lib.literalExpression "config.networking.hostName";
-      description = "`host` label attached to every profile.";
+      description = "`host_name` label attached to every profile.";
     };
 
     testHooks = lib.mkOption {

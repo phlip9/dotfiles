@@ -359,7 +359,7 @@ datasource `pyroscope`, Profiles Drilldown, `profiling` dashboard. Config:
 - Labels: `service_name` = unit from the cgroup (`getty@tty1` -> `getty@`,
   sessions -> `user-phlip9`, PID 1 -> `systemd`, kernel threads -> `kernel`,
   procs younger than a 2s /proc rescan -> `ebpf/unspecified`), `exe` = binary
-  basename, `host`. No `pid`.
+  basename, `host_name`. No `pid`.
 - Symbols: `.symtab` or Go pclntab, no DWARF yet. Rust built w/ `-C
   strip=symbols` needs the `nixos/pkgs/rbitcoin.nix` treatment.
 - Alloy is non-root but near root-equivalent (reads any process memory).

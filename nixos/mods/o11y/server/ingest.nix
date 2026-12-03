@@ -11,7 +11,8 @@
 # logs to tenant 0:0. The local collector still writes directly over loopback.
 #
 # Accepted risks (any valid credential can):
-# - write profiles under any `host` label (Pyroscope lacks per-request override)
+# - write profiles under any `host_name` label (Pyroscope lacks per-request
+#   override)
 # - overwrite global metric metadata (VictoriaMetrics ignores `extra_label` on
 #   HELP/TYPE/UNIT)
 # - set arbitrary non-pinned log fields (`service_name`, `level`, `_time`, etc.)
