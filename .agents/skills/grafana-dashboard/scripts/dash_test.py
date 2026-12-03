@@ -4,7 +4,8 @@ import copy
 import glob
 import unittest
 
-from dash import NAV_TAG, Dashboard, add_matcher, go_json
+from dash import (LOGS_GROUP, NAV_TAG, Dashboard, add_matcher, go_json,
+                  logs_link, logs_stream, logs_units, service_name)
 
 # (expr, add_matcher(expr)) pairs.
 MATCHER_CASES: list[tuple[str, str]] = [
@@ -84,6 +85,63 @@ class FollowOverviewTest(unittest.TestCase):
                 d.follow_overview()
                 with open(path, encoding="utf-8") as f:
                     self.assertEqual(go_json(d.manifest), f.read())
+
+
+class LogsTest(unittest.TestCase):
+    def test_logs_stream(self) -> None:
+        self.assertEqual(logs_stream(), '{host_name="$instance"}')
+        self.assertEqual(logs_stream("nginx", "getty@"),
+                         '{host_name="$instance", '
+                         'service_name in("nginx","getty@")}')
+
+    def test_service_name(self) -> None:
+        self.assertEqual([service_name(u) for u in (
+            "nginx.service", "getty@.service", "getty@tty1.service")],
+            ["nginx", "getty@", "getty@"])
+
+    def test_logs_units(self) -> None:
+        self.assertEqual(
+            logs_units("nginx.service", "acme@.service"),
+            '{host_name="$instance", '
+            'service_name in("nginx","acme@","systemd")}'
+            ' (NOT service_name:="systemd"'
+            ' OR UNIT:in("nginx.service") OR UNIT:"acme@"*)')
+        with self.assertRaises(ValueError):
+            logs_units()
+        with self.assertRaises(ValueError):
+            logs_units("getty@tty1.service")
+
+    def test_logs_link(self) -> None:
+        base = "/d/logs?${__url_time_range}&${instance:queryparam}"
+        self.assertEqual(logs_link()["url"], base)
+        self.assertEqual(
+            logs_link("a", "b@", level=["error"])["url"],
+            base + "&var-service_name=a&var-service_name=b%40"
+            "&var-level=error")
+        self.assertEqual(logs_link("a&b=c d")["url"],
+                         base + "&var-service_name=a%26b%3Dc%20d")
+
+    def test_logs_queries(self) -> None:
+        # Fixed datasource (no var), the plugin's group + query type.
+        d = Dashboard("t")
+        d.logs("logs", "Lines", "d", "{a} | fields _msg", max_lines=50)
+        d.timeseries("ts", "T", "d", [("{a} | stats count() n", "{{x}}")],
+                     logs=True)
+        query = d.find("logs")["data"]["spec"]["queries"][0]["spec"]["query"]
+        self.assertEqual(query["group"], LOGS_GROUP)
+        self.assertEqual(query["datasource"], {"name": "victorialogs"})
+        self.assertEqual(query["spec"], {"expr": "{a} | fields _msg",
+                                         "queryType": "instant",
+                                         "maxLines": 50})
+        self.assertEqual(d.query("ts"), {"expr": "{a} | stats count() n",
+                                         "queryType": "statsRange",
+                                         "legendFormat": "{{x}}"})
+
+    def test_logs_max_lines(self) -> None:
+        d = Dashboard("t")
+        for bad in (0, -1):
+            with self.assertRaises(ValueError):
+                d.logs("logs", "Lines", "d", "{a}", max_lines=bad)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,11 @@
-"""Tiny builder/editor for Grafana 13 v2 dashboard specs (VictoriaMetrics).
+"""Tiny builder/editor for Grafana 13 v2 dashboard specs (VictoriaMetrics,
+VictoriaLogs).
 
 Emits minimal, valid v2 JSON so agents don't hand-write 40 panels of
 boilerplate. Grafana's UI fills in its defaults on the next UI save.
+Logs: `Dashboard.logs` (lines), `stat`/`timeseries` w/ `logs=...`
+(LogsQL `| stats`), `logs_field_var`, `logs_stream`, `logs_units`,
+`logs_link`.
 
 new dashboard (from the repo root, in a throwaway tmp/<name>/gen.py):
 
@@ -45,6 +49,7 @@ import os
 import re
 from collections.abc import Sequence
 from typing import Any, ClassVar, Literal, Self
+from urllib.parse import quote
 
 GROUP = "victoriametrics-metrics-datasource"
 DS_VAR = "DS_PROMETHEUS"
@@ -125,6 +130,90 @@ STATUS_COLORS: list[JsonObj] = [
 
 # Event-count bar charts: >= 1h buckets keep sparse events readable.
 BARS: JsonObj = {"interval": "1h", "maxDataPoints": 200}
+
+
+# --- VictoriaLogs (LogsQL) --- #
+
+# Logs datasource: fixed (no datasource var), referenced by uid like
+# profiles' `pyroscope`.
+LOGS_GROUP = "victoriametrics-logs-datasource"
+LOGS_DS: JsonObj = {"name": "victorialogs"}
+# Plugin query types: `instant` = log lines (/select/logsql/query),
+# `stats` = one value over the range, `statsRange` = series of a `| stats`
+# pipe per step, `hits` = row counts per step (legend = raw JSON labels;
+# prefer `statsRange`).
+LogsQueryType = Literal["instant", "stats", "statsRange", "hits"]
+# Journal PRIORITY names, most severe first (`level` field).
+LEVELS = ("emerg", "alert", "crit", "error", "warning", "notice", "info",
+          "debug")
+# Error-level entries: PRIORITY <= 3.
+LEVEL_ERRORS = "level:in(emerg,alert,crit,error)"
+# Row fields a logs panel loads: `_stream` + `_stream_id` keep "Show
+# context" working; the rest stays out of the response (journal rows carry
+# ~30 fields, incl. `_CMDLINE`).
+LOG_FIELDS = ("_time, _stream, _stream_id, level, service_name, "
+              "_SYSTEMD_UNIT, _SYSTEMD_USER_UNIT, SYSLOG_IDENTIFIER, _PID, "
+              "_msg")
+# Logs panel `displayedFields` name of the log line itself.
+LOG_BODY = "___LOG_LINE_BODY___"
+# The logs dashboard (nixos/sauna/grafana/logs.json).
+LOGS_UID = "logs"
+
+
+def logs_stream(*service_names: str) -> str:
+    """LogsQL stream filter for `$instance`, optionally limited to some
+    `service_name`s, ex: `{host_name="$instance", service_name in("a")}`."""
+    if not service_names:
+        return '{host_name="$instance"}'
+    names = ",".join(json.dumps(name) for name in service_names)
+    return f'{{host_name="$instance", service_name in({names})}}'
+
+
+def service_name(unit: str) -> str:
+    """Logs/profiles `service_name` of systemd `unit`: `nginx.service` ->
+    `nginx`, template `getty@.service` / `getty@tty1.service` -> `getty@`.
+    see: nixos/mods/o11y/collector/lib.nix `serviceNameRules`"""
+    name = unit.removesuffix(".service")
+    return name.split("@")[0] + "@" if "@" in name else name
+
+
+def logs_units(*units: str) -> str:
+    """LogsQL filter: `$instance` rows of systemd `units` (ex:
+    `nginx.service`, `getty@.service`): their own streams + PID 1's
+    lifecycle lines about them (start, stop, exit status, `UNIT=` field).
+    One stream filter (indexed) narrows to these streams + PID 1's first;
+    the field filter then keeps only PID 1 rows about `units`. Templates
+    match all their instances; a concrete instance (`getty@tty1.service`)
+    would pull in its siblings' streams, so it is rejected."""
+    if not units:
+        raise ValueError("logs_units: need >= 1 unit")
+    for unit in units:
+        if "@" in unit and "@." not in unit:
+            raise ValueError(f"logs_units: template instance {unit}: "
+                             "pass the template (`foo@.service`)")
+    names = [json.dumps(service_name(unit)) for unit in units]
+    exact = [json.dumps(unit) for unit in units if "@." not in unit]
+    prefixes = [json.dumps(unit.split("@")[0] + "@") + "*"
+                for unit in units if "@." in unit]
+    unit_filters = ([f"UNIT:in({','.join(exact)})"] if exact else []) \
+        + [f"UNIT:{prefix}" for prefix in prefixes]
+    streams = ",".join([*dict.fromkeys(names), '"systemd"'])
+    return (f'{{host_name="$instance", service_name in({streams})}}'
+            f' (NOT service_name:="systemd" OR {" OR ".join(unit_filters)})')
+
+
+def logs_link(*service_names: str, title: str = "Logs",
+              level: Sequence[str] = ()) -> JsonObj:
+    """Data link to the logs dashboard, filtered to `service_names` (all if
+    none; see `service_name`) and `level`s; keeps time + `$instance`."""
+    params = "".join(f"&var-service_name={quote(name, safe='')}"
+                     for name in service_names)
+    params += "".join(f"&var-level={quote(lvl, safe='')}" for lvl in level)
+    return {
+        "title": title,
+        "url": f"/d/{LOGS_UID}?${{__url_time_range}}"
+               f"&${{instance:queryparam}}{params}",
+    }
 
 
 # --- add_matcher --- #
@@ -516,6 +605,37 @@ class Dashboard:
             })
         return out
 
+    @staticmethod
+    def logs_queries(items: Sequence[Query], query_type: LogsQueryType,
+                     max_lines: int | None = None) -> list[JsonObj]:
+        """[(LogsQL expr, legend), ...] -> v2 PanelQuery list for the
+        VictoriaLogs datasource (refIds A, B, ...). `legend` uses the
+        `| stats by (...)` fields, ex: `{{service_name}}`."""
+        if max_lines is not None and max_lines <= 0:
+            raise ValueError(f"max_lines must be positive: {max_lines}")
+        out: list[JsonObj] = []
+        for i, (expr, legend) in enumerate(items):
+            spec: JsonObj = {"expr": expr, "queryType": query_type}
+            if legend:
+                spec["legendFormat"] = legend
+            if max_lines is not None:
+                spec["maxLines"] = max_lines
+            out.append({
+                "kind": "PanelQuery",
+                "spec": {
+                    "refId": chr(ord("A") + i),
+                    "hidden": False,
+                    "query": {
+                        "kind": "DataQuery",
+                        "group": LOGS_GROUP,
+                        "version": "v0",
+                        "datasource": dict(LOGS_DS),
+                        "spec": spec,
+                    },
+                },
+            })
+        return out
+
     # --- panels --- #
 
     def panel(self, key: str, title: str, desc: str, viz: str,
@@ -567,7 +687,8 @@ class Dashboard:
              no_value: str | None = None,
              color_mode: Literal["value", "background", "background_solid",
                                  "none"] = "value",
-             graph: bool = True) -> str:
+             graph: bool = True,
+             logs: Literal["stats", "statsRange"] | None = None) -> str:
         """Stat tile w/ a background sparkline (range query).
 
         `calc` reduces the series to the tile value:
@@ -575,6 +696,10 @@ class Dashboard:
         - "sum": per-interval event counts (`increase(x[$__interval])`,
           `pos_delta(x)`) -> total over the dashboard range
         Steps are >= 1m so `pos_delta` subqueries tile the range.
+
+        logs="statsRange": `expr` is LogsQL ending in `| stats count() x`,
+        counted per step (calc="sum" -> rows in range, w/ sparkline);
+        logs="stats": one value over the whole range (no sparkline).
         """
         defaults: JsonObj = {
             "unit": unit,
@@ -598,8 +723,10 @@ class Dashboard:
             "wideLayout": True,
             "showPercentChange": False,
         }
-        return self.panel(key, title, desc, "stat",
-                          self.queries([(expr, "")]), defaults, options,
+        queries = (self.logs_queries([(expr, "")], logs) if logs
+                   else self.queries([(expr, "")]))
+        return self.panel(key, title, desc, "stat", queries, defaults,
+                          options,
                           qopts={"interval": "1m", "maxDataPoints": 100})
 
     def timeseries(self, key: str, title: str, desc: str,
@@ -612,12 +739,16 @@ class Dashboard:
                    log: bool = False,
                    legend_calcs: Sequence[str] = ("max", "mean"),
                    no_value: str | None = None,
-                   max: float | None = None) -> str:
+                   max: float | None = None,
+                   logs: bool = False) -> str:
         """Time series panel. `items`: [(expr, legend), ...].
 
         bars=True: event counts per interval; pass qopts=BARS and use
         `increase(x[$__interval])` / `pos_delta(x)` + legend_calcs=("sum",).
         Legend w/ calcs = table on the right; () = plain list at the bottom.
+        logs=True: LogsQL exprs w/ a `| stats by (f) ...` pipe, one series
+        per `f` value per step (VictoriaLogs `statsRange`; step >=
+        qopts.interval).
         """
         custom = {
             "drawStyle": "bars" if bars else "line",
@@ -662,9 +793,118 @@ class Dashboard:
         }
         if bars and qopts is None:
             qopts = BARS
-        return self.panel(key, title, desc, "timeseries",
-                          self.queries(items), defaults, options, overrides,
-                          qopts)
+        queries = (self.logs_queries(items, "statsRange") if logs
+                   else self.queries(items))
+        return self.panel(key, title, desc, "timeseries", queries, defaults,
+                          options, overrides, qopts)
+
+    def logs(self, key: str, title: str, desc: str, expr: str,
+             max_lines: int = 200, controls: bool = False) -> str:
+        """Logs panel of LogsQL `expr` (newest first, `max_lines` rows).
+        End `expr` w/ `"| fields " + LOG_FIELDS`; the unit (`service_name`)
+        shows before each line. controls=True: the panel's side controls
+        (order, wrap, dedup, download)."""
+        options = {
+            "showTime": True,
+            "showLabels": False,
+            "showCommonLabels": False,
+            "showLevel": True,
+            "showControls": controls,
+            "wrapLogMessage": True,
+            "prettifyLogMessage": False,
+            "enableLogDetails": True,
+            "enableInfiniteScrolling": False,
+            "dedupStrategy": "none",
+            "sortOrder": "Descending",
+            "displayedFields": ["service_name", LOG_BODY],
+        }
+        return self.panel(key, title, desc, "logs",
+                          self.logs_queries([(expr, "")], "instant",
+                                            max_lines=max_lines),
+                          {}, options)
+
+    # --- variables --- #
+
+    def logs_field_var(self, name: str, label: str, desc: str, field: str,
+                       query: str = '{host_name="$instance"}') -> None:
+        """Multi-value var of `field`'s values in LogsQL `query` over the
+        dashboard range (VictoriaLogs field_values). "All" = `*`: use it as
+        `field in($name)` in stream filters or `field:in($name)`."""
+        self.variables.append({
+            "kind": "QueryVariable",
+            "spec": {
+                "name": name,
+                "label": label,
+                "description": desc,
+                "allValue": "*",
+                "allowCustomValue": True,
+                "current": {"text": "All", "value": "$__all"},
+                "definition": "",
+                "hide": "dontHide",
+                "includeAll": True,
+                "multi": True,
+                "options": [],
+                "query": {
+                    "kind": "DataQuery",
+                    "group": LOGS_GROUP,
+                    "version": "v0",
+                    "datasource": dict(LOGS_DS),
+                    "spec": {
+                        "type": "fieldValue",
+                        "field": field,
+                        "query": query,
+                        "limit": 0,
+                        "refId": "VictoriaLogsVariableQueryEditor"
+                                 "-VariableQuery",
+                    },
+                },
+                "refresh": "onTimeRangeChanged",
+                "regex": "",
+                "regexApplyTo": "value",
+                "skipUrlSync": False,
+                "sort": "alphabeticalAsc",
+            },
+        })
+
+    def custom_var(self, name: str, label: str, desc: str,
+                   values: Sequence[str], all_value: str = "*") -> None:
+        """Multi-value var of fixed `values`, "All" selected (=
+        `all_value`)."""
+        self.variables.append({
+            "kind": "CustomVariable",
+            "spec": {
+                "name": name,
+                "label": label,
+                "description": desc,
+                "query": ",".join(values),
+                "current": {"text": "All", "value": "$__all"},
+                "options": [{"text": v, "value": v, "selected": False}
+                            for v in values],
+                "multi": True,
+                "includeAll": True,
+                "allValue": all_value,
+                "allowCustomValue": True,
+                "hide": "dontHide",
+                "skipUrlSync": False,
+                "valuesFormat": "csv",
+            },
+        })
+
+    def text_var(self, name: str, label: str, desc: str,
+                 default: str = "") -> None:
+        """Free-text var (textbox), substituted as typed."""
+        self.variables.append({
+            "kind": "TextVariable",
+            "spec": {
+                "name": name,
+                "label": label,
+                "description": desc,
+                "query": default,
+                "current": {"text": default, "value": default},
+                "hide": "dontHide",
+                "skipUrlSync": False,
+            },
+        })
 
     # --- layout --- #
 
