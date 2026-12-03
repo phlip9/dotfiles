@@ -56,8 +56,15 @@ rec {
         # Server-pinned host_name; overrides any client-supplied value.
         "extra_fields=host_name=${host}"
         "_msg_field=MESSAGE"
-        # Drop Alloy's mandatory `job` routing label.
-        "ignore_fields=job"
+        # Drop Alloy's mandatory `job` routing label, and coredump rows'
+        # copy of the crashed process's environment (may hold secrets; VL is
+        # readable by any local process on the server). Exact-name field
+        # exclusion at storage, incl. fields unpacked from the JSON line. Case
+        # variants, nested keys, and copies of the value in other fields are
+        # kept; journald field names are flat + uppercase, so Alloy's journal
+        # lines never produce those.
+        # see: <VictoriaLogs>/lib/logstorage/log_rows.go `addFieldsInternal`
+        "ignore_fields=job,COREDUMP_ENVIRON"
       ];
   };
 

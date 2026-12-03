@@ -1,7 +1,8 @@
 # Exercise local journald -> Alloy -> VictoriaLogs in one NixOS container.
 #
-# System, template, PID 1, and per-user entries exercise journal transforms.
-# Oversized entries exercise both read-time and serialized-line bounds.
+# System, template, PID 1, and per-user entries exercise journal transforms;
+# a fake coredump entry checks that `COREDUMP_ENVIRON` is dropped. Oversized
+# entries exercise both read-time and serialized-line bounds.
 # A clean Alloy restart must resume without losing or replaying entries.
 # see: nixos/mods/o11y/collector/logs.nix
 {
@@ -157,6 +158,12 @@
                     "O11Y_MARK": "invalid",
                 },
                 {"stdout": "<5>o11ylogsstdout"},
+                {
+                    "MESSAGE": "fake coredump",
+                    "O11Y_MARK": "coredump",
+                    "COREDUMP_EXE": "/o11y/crashed",
+                    "COREDUMP_ENVIRON": "O11Y_TOKEN=secret\nHOME=/root",
+                },
             ])
             machine.succeed(
                 "systemctl start o11y-tmpl@bar.service", timeout=CMD_TIMEOUT
@@ -204,6 +211,11 @@
             assert row["_stream"] == stream(unit), row
             assert row["_TRANSPORT"] == "stdout", row
             assert row["level"] == "notice", row
+
+            # The push URL's `ignore_fields` drops the crashed process's env.
+            (row,) = vl_wait_rows(machine, mark("coredump"))
+            assert row["COREDUMP_EXE"] == "/o11y/crashed", row
+            assert "COREDUMP_ENVIRON" not in row, row
 
             (row,) = vl_wait_rows(machine, mark("tmpl-bar"))
             assert row["_stream"] == stream("o11y-tmpl@"), row

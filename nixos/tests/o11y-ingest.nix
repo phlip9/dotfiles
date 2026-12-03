@@ -353,6 +353,7 @@ in
             size = 259_000
             journal_emit(collector, "o11y-remote", [{
                 "MESSAGE": "ingest remote", "O11Y_MARK": "remote",
+                "COREDUMP_ENVIRON": "O11Y_TOKEN=secret",
                 **{f"O11Y_BIG{i}": {"repeat": "x", "count": size}
                    for i in range(4)},
             }])
@@ -517,6 +518,8 @@ in
             for i in range(4):
                 value = row[f"O11Y_BIG{i}"]
                 assert value == "x" * size, (i, len(value))
+            # Dropped by the server-pinned `ignore_fields`.
+            assert "COREDUMP_ENVIRON" not in row, row.keys()
             (row,) = vl_wait_rows(server, 'O11Y_MARK:="local"')
             assert_log(row, "server", "o11y-local", "local")
             assert collector.succeed(running, timeout=CMD_TIMEOUT) == invocation
