@@ -558,7 +558,8 @@ $ curl -sS -H "$AUTH" $VL/query -d start=-1d -d end=now \
 ```
 
 - Grafana: Explore > datasource `VictoriaLogs`, ex: `{host_name="sauna",
-  service_name="nginx"} level:=error`. Live tail works (4 at once, shared).
+  service_name="nginx"} level:=error`. Code mode has a `Drilldown` drawer;
+  live tail works (4 at once, shared).
 - Agents: mcp-grafana `loki` tools (`query_loki_logs`, `query_loki_stats`,
   `list_loki_label_names`, `list_loki_label_values`) w/ LogsQL in `logql`.
 - `{...}` matches only stream fields (`host_name`, `service_name`), w/ `=`,

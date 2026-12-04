@@ -430,16 +430,13 @@ in
       declarativePlugins =
         with pkgs.grafanaPlugins;
         [
-          grafana-exploretraces-app
-          grafana-lokiexplore-app
-          grafana-metricsdrilldown-app
-          grafana-pyroscope-app
           victoriametrics-metrics-datasource
           # Dropped from core in Grafana 13.
           phlipPkgsNixos.grafana-canvas-panel
         ]
-        # Dropped from core in Grafana 13.2.
         ++ lib.optionals cfgProfiling.enable [
+          grafana-pyroscope-app
+          # Dropped from core in Grafana 13.2.
           phlipPkgsNixos.grafana-pyroscope-datasource
         ]
         ++ lib.optionals cfgLogs.enable [
