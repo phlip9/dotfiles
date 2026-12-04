@@ -121,6 +121,9 @@
   # Enable periodic nix store GC + hard link optimization services.
   phlip9.nix-gc.enable = true;
 
+  # Enable NixOS container tests support
+  phlip9.nix-container-tests.enable = true;
+
   nix = {
     settings = {
       # Fallback quickly if substituters are not available.
@@ -139,16 +142,7 @@
         "@wheel"
       ];
 
-      # needed for NixOS container tests
-      auto-allocate-uids = true;
-      use-cgroups = true; # optional for CppNix
-      extra-system-features = [ "uid-range" ];
-
       experimental-features = [
-        # needed for NixOS container tests
-        "auto-allocate-uids"
-        "cgroups"
-
         # enable `nix` command and flakes support
         "nix-command"
         "flakes"
