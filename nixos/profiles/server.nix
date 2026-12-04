@@ -113,40 +113,18 @@
     };
   };
 
-  # Nix
+  # --- Nix --- #
+
+  # Use cache.phlip9.com nix cache
   phlip9.nix-cache.enable = true;
 
+  # Enable periodic nix store GC + hard link optimization services.
+  phlip9.nix-gc.enable = true;
+
   nix = {
-    # Collect garbage weekly. deletes unused items in the `/nix/store`.
-    gc = {
-      automatic = true;
-      dates = "weekly";
-      # args passed to `nix-collect-garbage`
-      #   --delete-old           : deletes all older profiles
-      #   --delete-older-than Xd : deletes profiles older than X days
-      options = "--delete-older-than 7d";
-    };
-
-    # Optimise the nix store periodically
-    optimise = {
-      # Nix will detect files in the store with identical contents and replace
-      # them with hard links to a single copy. Can save some disk space.
-      automatic = true;
-      dates = "daily";
-    };
-
     settings = {
-      # We'll optimise on a schedule, see above.
-      auto-optimise-store = false;
-
-      # When free space available drops below `min-free` during a build/deploy
-      # trigger a GC until `max-free` bytes are available or there is no more
-      # garbage.
-      max-free = lib.mkDefault (5 * 1024 * 1024 * 1024); # 5 GiB
-      min-free = lib.mkDefault (512 * 1024 * 1024); # 0.5 GiB
-
       # Fallback quickly if substituters are not available.
-      connect-timeout = lib.mkDefault 5;
+      connect-timeout = lib.mkDefault 2;
       fallback = true;
 
       # Avoid copying unnecessary stuff over SSH
@@ -176,13 +154,6 @@
         "flakes"
       ];
     };
-  };
-
-  # Reduce priority of nix-gc
-  systemd.services.nix-gc.serviceConfig = {
-    CPUSchedulingPolicy = "batch";
-    IOSchedulingClass = "idle";
-    IOSchedulingPriority = 7;
   };
 
   # Make builds to be more likely killed than important services.

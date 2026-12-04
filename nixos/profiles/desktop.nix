@@ -1,4 +1,5 @@
 {
+  lib,
   pkgs,
   ...
 }:
@@ -24,7 +25,40 @@
 
   # --- Nix --- #
 
+  # Use cache.phlip9.com nix cache
   phlip9.nix-cache.enable = true;
+
+  # Enable periodic nix store GC + hard link optimization services.
+  phlip9.nix-gc.enable = true;
+
+  nix = {
+    settings = {
+      # Fallback quickly if substituters are not available.
+      connect-timeout = lib.mkDefault 2;
+      fallback = true;
+
+      # Avoid copying unnecessary stuff over SSH
+      builders-use-substitutes = true;
+
+      # The default at 10 is rarely enough.
+      log-lines = lib.mkDefault 25;
+
+      # needed for NixOS container tests
+      auto-allocate-uids = true;
+      use-cgroups = true; # optional for CppNix
+      extra-system-features = [ "uid-range" ];
+
+      experimental-features = [
+        # needed for NixOS container tests
+        "auto-allocate-uids"
+        "cgroups"
+
+        # enable `nix` command and flakes support
+        "nix-command"
+        "flakes"
+      ];
+    };
+  };
 
   # --- Window/Display Manager --- #
 

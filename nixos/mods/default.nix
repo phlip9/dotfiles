@@ -23,6 +23,7 @@
   ./github-agent-authd.nix
   ./github-webhook.nix
   ./nix-cache.nix
+  ./nix-gc.nix
   ./o11y
   (sources.paseo + "/nix/module.nix")
   ./paseo.nix
