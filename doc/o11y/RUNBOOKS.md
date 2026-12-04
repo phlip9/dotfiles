@@ -1,5 +1,7 @@
 # Observability Runbooks
 
+---
+
 ## Setup
 
 1. Enable `services.phlip9-o11y.server` + `services.phlip9-o11y.collector`
@@ -35,6 +37,7 @@
    Administration > General > Default preferences
    * Interface theme: Gilded grove
 
+---
 
 ## Add a collector host
 
@@ -200,41 +203,42 @@ On sauna. Expected hosts: `sauna`, `phlipdesk`.
        | jq .status
    ```
 
-   Expect `health.healthy: true` and `webhook.id` set. The hook is listed
-   under GitHub > dotfiles > Settings > Webhooks. Grafana owns it; don't
-   edit it there.
+   Expect `health.healthy: true` and `webhook.id` set. The hook is listed under
+   GitHub > dotfiles > Settings > Webhooks. Grafana owns it; don't edit it
+   there.
 
-5. First time only: delete the pre-existing dashboards in the UI
-   (Dashboards > select all > Delete). Git Sync can't adopt a uid that
-   already exists. Then Administration > Provisioning > dotfiles > Pull.
-   Deleted dashboards stay under Dashboards > Recently deleted.
+5. First time only: delete the pre-existing dashboards in the UI (Dashboards >
+   select all > Delete). Git Sync can't adopt a uid that already exists. Then
+   Administration > Provisioning > dotfiles > Pull. Deleted dashboards stay
+   under Dashboards > Recently deleted.
 
-6. Round trip: edit a panel, Save, branch `master`, commit message, Save.
-   `git pull` shows the commit. Push a manifest edit; Grafana shows it
-   within seconds.
+6. Round trip: edit a panel, Save, branch `master`, commit message, Save. `git
+   pull` shows the commit. Push a manifest edit; Grafana shows it within
+   seconds.
+
+---
 
 ## Alerting setup (Discord + healthchecks.io)
 
 Setup secrets used by alerting.
 
-1. Discord: create a server (or reuse one) with two text channels:
-   `#alerts` and `#watchdog`.
+1. Discord: create a server (or reuse one) with two text channels: `#alerts`
+   and `#watchdog`.
 
 2. Webhook for `#alerts`: channel settings > Integrations > Webhooks > New
    Webhook, name `alertmanager`, Copy Webhook URL
    (`https://discord.com/api/webhooks/<id>/<token>`)
 
-3. Your user id: User Settings > Advanced > Developer Mode on, then
-   right-click your name > Copy User ID (a number).
+3. Your user id: User Settings > Advanced > Developer Mode on, then right-click
+   your name > Copy User ID (a number).
 
-4. Notifications, on every device: `#alerts` > Notification Settings >
-   Only @mentions. `#watchdog` > All Messages. Phone: Do Not Disturb
-   23:00-09:00 (Discord has no schedule; this is the night gate for
-   `#watchdog`).
+4. Notifications, on every device: `#alerts` > Notification Settings > Only
+   @mentions. `#watchdog` > All Messages. Phone: Do Not Disturb 23:00-09:00
+   (Discord has no schedule; this is the night gate for `#watchdog`).
 
 5. healthchecks.io: sign up (free plan), project `sauna`.
-   - Integrations > Add Integration > Discord > Add to Discord, pick the
-     server and `#watchdog`.
+   - Integrations > Add Integration > Discord > Add to Discord, pick the server
+     and `#watchdog`.
    - Add Check `sauna-watchdog`: Period 5 min, Grace 5 min.
    - Add Check `sauna-host`: Period 5 min, Grace 5 min.
    - Both checks: Integrations > enable Discord. Copy each Ping URL
@@ -256,12 +260,13 @@ Setup secrets used by alerting.
    - `systemctl stop alertmanager` for ~10 min
    - `systemctl stop healthchecks-host-ping.timer` for ~10 min
 
+---
 
 ## Agent access (mcp-grafana)
 
-1. Grafana > Administration > Users and access > Service accounts > Add
-   service account: name `phlipdesk`, role `Editor`. Add service account
-   token > Generate. Copy the `glsa_...` token (shown once).
+1. Grafana > Administration > Users and access > Service accounts > Add service
+   account: name `phlipdesk`, role `Editor`. Add service account token >
+   Generate. Copy the `glsa_...` token (shown once).
 
 2. On each machine that runs agents (e.g. phlipdesk, sauna):
 

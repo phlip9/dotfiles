@@ -33,15 +33,15 @@
 ## Requirements
 
 - Single-node metrics storage + visualization; other hosts push to it
+- Journal logs of every collector host, searchable in one place
 - Continuous profiling of every process: on-CPU + off-CPU, symbolized, flame
   graphs in Grafana. < 5% CPU
-- Journal logs of every collector host, searchable in one place
 - Up to 1 TiB storage, 1-3 months retention
 - Metrics, profiles, logs are non-critical: no backups or redundancy
 - Secure by default: all services on localhost, only nginx public
 - Use existing NixOS modules
 - Secrets via sops-nix
-- Operationally simple: minimal moving parts, easy to debug
+- Operationally simple: minimal moving parts, easy to debug, solid reliability
 
 ## Non-Goals
 

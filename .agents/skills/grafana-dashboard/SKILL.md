@@ -589,6 +589,16 @@ $ curl -sS $VL/hits -d step=1h -d field=service_name \
 
 ## Improve this skill
 
-At the end, note friction you hit (missing tool, wrong default, unclear
-step) and propose or make the fix here, in `scripts/dash.py`, or in
-`just/grafana-*.sh` (shared jq defs: `just/grafana.jq`).
+At the end, improve this skill and any related scripts. Review your workflow
+for potential improvements. For example:
+
+- friction: commands or queries that failed, were slow, or needed workarounds
+  -> record notes or improve tooling
+- tools: missing tools, unclear defaults, noisy output -> install or improve
+  tooling
+- speed: slow or laborious steps -> improve tooling to improve ergonomics
+- ... (use your judgement)
+
+Keep it generic and timeless. Avoid bloating the skill with one-off or
+time-limited pitfalls. Only record gotchas if they are likely to recur. Prune
+the skill of low value or stale notes.
