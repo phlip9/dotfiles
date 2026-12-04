@@ -28,8 +28,8 @@ let
   collectIntervalS = 3;
   refreshIntervalMs = 500;
 
-  # Lingering fixed-uid user (`user-<name>`) + a system unit named after
-  # its uid, which must keep its own name.
+  # Lingering user (`user/systemd`) + a system unit named after its uid, which
+  # must keep its own name.
   userName = "o11yuser";
   userUid = 1234;
   ingestPassword = "machine-test-password-0123456789";
@@ -796,7 +796,7 @@ in
             exes = label_values("exe", KERNEL_SEL)
             assert exes == [], exes
 
-        with subtest("User slice -> user-<name>; unit `user-<uid>` kept"):
+        with subtest("User manager -> user/systemd; unit `user-<uid>` kept"):
             # Applied labels per PID, no samples needed.
             def labeled(unit: str) -> str:
                 machine.wait_for_unit(unit, timeout=UP_TIMEOUT)
@@ -809,9 +809,9 @@ in
                 )
                 return target["labels"]["service_name"]
 
-            # The user manager runs in user-<uid>.slice/user@<uid>.service.
+            # The user manager runs in user@<uid>.service/init.scope.
             uid = ${toString userUid}
-            assert labeled(f"user@{uid}.service") == "user-${userName}"
+            assert labeled(f"user@{uid}.service") == "user/systemd"
             assert labeled(f"user-{uid}.service") == f"user-{uid}"
 
         with subtest("VictoriaMetrics CPU profile includes Go frames"):

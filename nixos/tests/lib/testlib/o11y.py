@@ -35,6 +35,7 @@ def journal_emit(
     entries: Sequence[dict[str, object]],
     *,
     user: tuple[str, int] | None = None,
+    scope: bool = False,
 ) -> None:
     """Run the journal-emit fixture from a transient system or user unit."""
     run = "systemd-run"
@@ -45,11 +46,20 @@ def journal_emit(
             f"runuser -u {shlex.quote(name)} -- env XDG_RUNTIME_DIR={runtime} "
             f"DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus systemd-run --user"
         )
-    node.succeed(
-        f"{run} --quiet --wait --unit={shlex.quote(unit)} -p Type=oneshot "
-        f"/run/current-system/sw/bin/journal-emit {shlex.quote(json.dumps(entries))}",
-        timeout=CMD_TIMEOUT,
-    )
+    payload = shlex.quote(json.dumps(entries))
+    emit_cmd = f"/run/current-system/sw/bin/journal-emit {payload}"
+    unit_arg = f"--unit={shlex.quote(unit)}"
+    if scope:
+        if user is not None:
+            # User scopes need a caller already inside `user@<uid>.service`'s
+            # delegated cgroup subtree, so wrap them in a transient user unit.
+            inner = f"systemd-run --user --quiet --scope {unit_arg} {emit_cmd}"
+            cmd = f"{run} --quiet --wait -p Type=oneshot {inner}"
+        else:
+            cmd = f"{run} --quiet --scope {unit_arg} {emit_cmd}"
+    else:
+        cmd = f"{run} --quiet --wait -p Type=oneshot {unit_arg} {emit_cmd}"
+    node.succeed(cmd, timeout=CMD_TIMEOUT)
 
 
 # --- Prometheus text metrics --- #

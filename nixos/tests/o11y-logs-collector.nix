@@ -127,7 +127,7 @@
         return f"O11Y_MARK:={json.dumps(value)}"
 
     def stream(service: str) -> str:
-        return f'{{host_name="machine",service_name="{service}"}}'
+        return f'{{host_name="machine",service_name={json.dumps(service)}}}'
 
     EVIDENCE = [(machine, [
         "systemctl status alloy victorialogs --no-pager | head -n 40",
@@ -179,13 +179,66 @@
             machine.succeed(
                 f"chgrp systemd-journal {user_file}", timeout=CMD_TIMEOUT
             )
-            journal_emit(machine, "o11y-emit-user", [{
-                "MESSAGE": "user journal entry",
-                "O11Y_MARK": "user",
-            }], user=(USER, USER_UID))
+            # Real user services and transient scopes exercise user/<unit>
+            # normalization and bounded user/session fallback.
+            user_cases: list[tuple[str, bool, str, str]] = [
+                ("o11y-emit-user", False, "user", "user/o11y-emit-user"),
+                (
+                    "o11y-user-tmpl@bar",
+                    False,
+                    "user-tmpl",
+                    "user/o11y-user-tmpl@",
+                ),
+                (
+                    "app-firefox@deadbeef01234567",
+                    False,
+                    "user-app",
+                    "user/firefox",
+                ),
+                (
+                    "app-niri-alacritty@abcd1234",
+                    False,
+                    "user-app-launcher",
+                    "user/alacritty",
+                ),
+                (
+                    r"app-gnome\x2dkeyring\x2dsecrets@autostart",
+                    False,
+                    "user-app-escaped",
+                    r"user/gnome\x2dkeyring\x2dsecrets",
+                ),
+                (
+                    "dbus-:1.2-org.gnome.Nautilus@0",
+                    False,
+                    "user-dbus",
+                    "user/org.gnome.Nautilus",
+                ),
+                (
+                    "tmux-spawn-49141147-58c5-4fb9-ac0a-9b73cfb1a2d2",
+                    True,
+                    "user-tmux",
+                    "user/tmux",
+                ),
+                ("app-signal-17914", True, "user-app-scope", "user/signal"),
+                (
+                    "app-niri-alacritty-f3c0d3da",
+                    True,
+                    "user-app-scope-launcher",
+                    "user/alacritty",
+                ),
+                ("run-r1234abcd", True, "user-unknown-scope", "user/session"),
+            ]
+            for unit_name, is_scope, tag, _ in user_cases:
+                journal_emit(
+                    machine,
+                    unit_name,
+                    [{"MESSAGE": f"user entry {tag}", "O11Y_MARK": tag}],
+                    user=(USER, USER_UID),
+                    scope=is_scope,
+                )
             machine.succeed(
                 f"journalctl --file {user_file} -o cat O11Y_MARK=user "
-                "| grep -Fx 'user journal entry'",
+                "| grep -Fx 'user entry user'",
                 timeout=CMD_TIMEOUT,
             )
 
@@ -225,10 +278,20 @@
             pid1 = wait_for_value(lambda: vl_query(machine, query), query)
             assert {row["_stream"] for row in pid1} == {stream("systemd")}, pid1
 
-            (row,) = vl_wait_rows(machine, mark("user"))
-            assert row["_stream"] == stream(f"user-{USER}"), row
-            assert row["_SYSTEMD_USER_UNIT"] == "o11y-emit-user.service", row
-            assert row["_msg"] == "user journal entry", row
+            for unit_name, is_scope, tag, want_service in user_cases:
+                (row,) = vl_wait_rows(machine, mark(tag))
+                assert row["_stream"] == stream(want_service), (tag, row)
+                suffix = ".scope" if is_scope else ".service"
+                assert row["_SYSTEMD_USER_UNIT"] == f"{unit_name}{suffix}", row
+                assert row["_msg"] == f"user entry {tag}", row
+
+            user_mgr_query = 'USER_UNIT:="o11y-emit-user.service"'
+            user_mgr = wait_for_value(
+                lambda: vl_query(machine, user_mgr_query), user_mgr_query
+            )
+            assert {row["_stream"] for row in user_mgr} == {
+                stream("user/systemd")
+            }, user_mgr
 
         with subtest("journal and serialized-line bounds keep logs flowing"):
             journal_emit(machine, "o11y-emit-edge", [

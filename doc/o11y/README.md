@@ -415,8 +415,10 @@ datasource `pyroscope`, Profiles Drilldown, `profiling` dashboard. Config:
 - Profile types: `process_cpu:cpu:nanoseconds:cpu:nanoseconds`,
   `offcpu:offcpu:nanoseconds::` (blocked time, sampled at p=0.02).
 - Labels: `service_name` = unit from the cgroup (`getty@tty1` -> `getty@`,
-  sessions -> `user-phlip9`, PID 1 -> `systemd`, kernel threads -> `kernel`,
-  procs younger than a 2s /proc rescan -> `ebpf/unspecified`), `exe` = binary
+  user units -> `user/<unit>` with XDG `app-*`/`dbus-:N.M-*`/`tmux-spawn-*`
+  normalized, user manager -> `user/systemd`, sessions + unknown user scopes
+  -> `user/session`, PID 1 -> `systemd`, kernel threads -> `kernel`, procs
+  younger than a 2s /proc rescan -> `ebpf/unspecified`), `exe` = binary
   basename, `host_name`. No `pid`.
 - Symbols: `.symtab` or Go pclntab, no DWARF yet. Rust built w/ `-C
   strip=symbols` needs the `nixos/pkgs/rbitcoin.nix` treatment.

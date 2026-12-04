@@ -71,7 +71,11 @@ rec {
   # Alloy relabel rules mapping a cgroup v2 path to `service_name`. Shared by
   # profiling and logs so both signals name units identically:
   # - system units -> `<unit>` (template instances collapse to `<template>@`)
-  # - user slices -> `user-<name>` for fixed-uid normal users, else `user-<uid>`
+  # - user units (`user@<uid>.service`) -> `user/<unit>`, normalizing XDG
+  #   `app[-<launcher>]-<id>[@<rand>.service|-<rand>.scope]`,
+  #   `dbus-:<bus>-<id>@<n>.service`, and `tmux-spawn-*.scope` (`user/tmux`)
+  # - user manager (`user@<uid>.service/init.scope`) -> `user/systemd`
+  # - other user cgroups (`session-*.scope`, unknown scopes) -> `user/session`
   # - PID 1 (`init.scope`) -> `systemd`
   # - unmatched -> `fallback` (only when `service_name` is still empty)
   #
@@ -95,27 +99,22 @@ rec {
         "([^/@]+@?)[^/]*"
         "\\.service(?:/.*)?"
       ];
-      # Matches a user slice and anything under it (sessions, user manager).
-      userSliceRegex =
-        uid:
-        builtins.concatStringsSep "" [
-          "${prefix}/user\\.slice/user-${uid}\\.slice"
-          "(?:/.*)?"
-        ];
-      # Fixed-uid normal users get `user-<name>` instead of `user-<uid>`.
-      isNamed = user: user.isNormalUser && user.uid != null;
-      allUsers = builtins.attrValues config.users.users;
-      namedUsers = builtins.filter isNamed allUsers;
-      # Match the cgroup path rather than `service_name` so a system unit
-      # literally named `user-<uid>.service` keeps its own name.
-      userRule = user: ''
-        rule {
-          source_labels = [${lit source}]
-          regex         = ${lit (userSliceRegex (toString user.uid))}
-          target_label  = "service_name"
-          replacement   = ${lit "user-${user.name}"}
-        }
-      '';
+      # Anything under a user slice (`session-*.scope`, `user@<uid>.service`).
+      userSliceRegex = "${prefix}/user\\.slice/user-[0-9]+\\.slice(?:/.*)?";
+      userManager = "${prefix}/user\\.slice/user-[0-9]+\\.slice/user@[0-9]+\\.service";
+      userUnitBase = "${userManager}/(?:[^/]+\\.slice/)*";
+      userServiceRegex = "${userUnitBase}([^/@]+@?)[^/]*\\.service(?:/.*)?";
+      # Explicit allowlist for known transient user scopes; unknown scopes stay
+      # in `user/session` to keep stream and series cardinality bounded.
+      userTmuxScopeRegex = "${userUnitBase}tmux-spawn-[^/]+\\.scope(?:/.*)?";
+      # Systemd Desktop Environments spec (`app[-<launcher>]-<id>-<rand>.scope`;
+      # `<id>` escapes `-` as `\x2d`, `<rand>` is PID, hex, or UUID).
+      uuidRegex = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+      userAppScopeRegex = builtins.concatStringsSep "" [
+        userUnitBase
+        "app-(?:[^/@-]+-)?([^/@-]+)-(?:${uuidRegex}|[^/@-]+)"
+        "\\.scope(?:/.*)?"
+      ];
     in
     ''
       // System units (template instances collapse to <template>@ to bound
@@ -126,15 +125,60 @@ rec {
         target_label  = "service_name"
       }
 
-      // User sessions and managers -> user-<uid>, then user-<name> for
-      // fixed-uid normal users.
+      // User slice fallback (sessions and unknown transient scopes). Matches
+      // the cgroup path so a system `user-<uid>.service` keeps its name.
       rule {
         source_labels = [${lit source}]
-        regex         = ${lit (userSliceRegex "([0-9]+)")}
+        regex         = ${lit userSliceRegex}
         target_label  = "service_name"
-        replacement   = "user-$1"
+        replacement   = "user/session"
       }
-      ${builtins.concatStringsSep "" (map userRule namedUsers)}
+
+      // User systemd manager (`user@<uid>.service/init.scope`).
+      rule {
+        source_labels = [${lit source}]
+        regex         = ${lit "${userManager}/init\\.scope(?:/.*)?"}
+        target_label  = "service_name"
+        replacement   = "user/systemd"
+      }
+
+      // User services -> user/<unit> (templates collapse to user/<template>@).
+      rule {
+        source_labels = [${lit source}]
+        regex         = ${lit userServiceRegex}
+        target_label  = "service_name"
+        replacement   = "user/$1"
+      }
+
+      // Known transient user scopes (allowlist keeps cardinality bounded).
+      rule {
+        source_labels = [${lit source}]
+        regex         = ${lit userTmuxScopeRegex}
+        target_label  = "service_name"
+        replacement   = "user/tmux"
+      }
+      rule {
+        source_labels = [${lit source}]
+        regex         = ${lit userAppScopeRegex}
+        target_label  = "service_name"
+        replacement   = "user/$1"
+      }
+
+      // Normalize XDG app and D-Bus activated user service templates (strips
+      // ephemeral bus IDs like `:1.2`, optional launcher prefix, and `@`).
+      rule {
+        source_labels = ["service_name"]
+        regex         = ${lit "user/dbus-:[0-9]+\\.[0-9]+-([^/@]+)@"}
+        target_label  = "service_name"
+        replacement   = "user/$1"
+      }
+      rule {
+        source_labels = ["service_name"]
+        regex         = ${lit "user/app-(?:[^/@-]+-)?([^/@-]+)@"}
+        target_label  = "service_name"
+        replacement   = "user/$1"
+      }
+
       // PID 1
       rule {
         source_labels = [${lit source}]
