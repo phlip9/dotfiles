@@ -335,7 +335,9 @@ let
           description = "systemctl status {{ $labels.name }}";
         };
       }
-      # Skip never-run timers (value 0). ACME timers have a randomized delay
+      # Skip never-run timers (value 0). Derive thresholds for watched timers
+      # from `systemd.timers.<name>.timerConfig.OnCalendar` so schedule edits
+      # stay in sync automatically. ACME timers have a 24h randomized delay
       # and start renewing 30d before expiry.
       {
         alert = "TimerStale";
@@ -343,12 +345,48 @@ let
           let
             last = "node_systemd_timer_last_trigger_seconds";
             age = timers: ''time() - (${last}{name=~"${timers}", ${inst}} > 0)'';
+            watchedTimers = [
+              "niks3-gc"
+              "nix-gc"
+              "nix-optimise"
+              "fstrim"
+            ];
+            calendarThresholds = {
+              hourly = "2*3600";
+              daily = "36*3600";
+              weekly = "8*86400";
+              monthly = "33*86400";
+            };
+            timerThreshold =
+              name:
+              let
+                timer = config.systemd.timers.${name};
+                cals = lib.filter (cal: cal != "") (
+                  lib.toList (timer.timerConfig.OnCalendar or [ ])
+                );
+                cal =
+                  if builtins.length cals == 1 then
+                    builtins.head cals
+                  else
+                    throw "TimerStale: expected 1 OnCalendar for ${name}.timer, got ${builtins.toJSON cals}";
+              in
+              calendarThresholds.${cal}
+                or (throw "TimerStale: unsupported OnCalendar '${cal}' for ${name}.timer");
+            enabledTimers = builtins.filter (
+              name: config.systemd.timers.${name}.enable or false
+            ) watchedTimers;
+            timersByThreshold = lib.groupBy timerThreshold enabledTimers;
+            derivedClauses = lib.mapAttrsToList (
+              threshold: names:
+              let
+                regex = lib.concatStringsSep "|" (map (name: "${name}.timer") names);
+              in
+              "(${age regex} > ${threshold})"
+            ) timersByThreshold;
           in
-          lib.concatStringsSep " or " [
-            "(${age "niks3-gc.timer|nix-optimise.timer"} > 36*3600)"
-            "(${age "acme-renew-.*.timer"} > 4*86400)"
-            "(${age "nix-gc.timer|fstrim.timer"} > 8*86400)"
-          ];
+          lib.concatStringsSep " or " (
+            derivedClauses ++ [ "(${age "acme-renew-.*.timer"} > 4*86400)" ]
+          );
         labels.severity = "warn";
         annotations = {
           summary = lib.concatStrings [

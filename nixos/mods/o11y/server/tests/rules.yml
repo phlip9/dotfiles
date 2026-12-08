@@ -114,9 +114,13 @@ tests:
           node_systemd_timer_last_trigger_seconds{name="nix-gc.timer",
           instance="sauna"}
         values: 0x5
-      # last ran 40h before the test starts
+      # last ran 40h before the test starts: daily fires (> 36h), weekly doesn't
       - series: >-
           node_systemd_timer_last_trigger_seconds{name="niks3-gc.timer",
+          instance="sauna"}
+        values: 946540800x5
+      - series: >-
+          node_systemd_timer_last_trigger_seconds{name="nix-optimise.timer",
           instance="sauna"}
         values: 946540800x5
     alert_rule_test:

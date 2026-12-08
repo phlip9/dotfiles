@@ -183,7 +183,8 @@ in
       # aborts the uploads it tracks.
       abortIncompleteUploadsDays = 0;
 
-      # Garbage collection
+      # Garbage collection. Keep schedule/retention in sync w/ dashboard.
+      # see: nixos/sauna/grafana/nix-ci.json
       gc = {
         enable = true;
         olderThan = "720h"; # 30 days
