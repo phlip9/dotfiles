@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -210,6 +212,57 @@ func TestHandleRepoTokenUnknownRepo(t *testing.T) {
 			errorKindUnknownInstallation,
 			payload.Kind,
 		)
+	}
+}
+
+// TestHandleRepoTokenLogsJSON verifies structured JSON logs and token redaction.
+func TestHandleRepoTokenLogsJSON(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(newLogger(&buf))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	fakeAPI := newFakeGitHubAPI()
+	server := &apiServer{broker: newTestBroker(t, fakeAPI)}
+
+	for _, path := range []string{
+		"/repos/test/repo/token",
+		"/repos/test/missing/token",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		server.handleRepoToken(httptest.NewRecorder(), req)
+	}
+
+	raw := buf.String()
+	if strings.Contains(raw, "repo-token-1") {
+		t.Fatalf("token leaked into logs: %s", raw)
+	}
+
+	lines := strings.Split(strings.TrimSpace(raw), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 log lines, got %d: %s", len(lines), raw)
+	}
+
+	var okLog map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &okLog); err != nil {
+		t.Fatalf("unmarshal success log: %v (%s)", err, lines[0])
+	}
+	if okLog["level"] != "INFO" || okLog["msg"] != "token issued" ||
+		okLog["repo"] != "test/repo" || okLog["cache_outcome"] != "miss" {
+		t.Fatalf("unexpected success log: %#v", okLog)
+	}
+	if _, hasTime := okLog["time"]; hasTime {
+		t.Fatalf("expected time omitted (journald timestamps): %#v", okLog)
+	}
+
+	var errLog map[string]any
+	if err := json.Unmarshal([]byte(lines[1]), &errLog); err != nil {
+		t.Fatalf("unmarshal error log: %v (%s)", err, lines[1])
+	}
+	if errLog["level"] != "ERROR" || errLog["msg"] != "token request failed" ||
+		errLog["repo"] != "test/missing" ||
+		errLog["kind"] != errorKindUnknownInstallation {
+		t.Fatalf("unexpected error log: %#v", errLog)
 	}
 }
 

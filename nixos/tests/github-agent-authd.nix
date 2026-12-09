@@ -275,6 +275,35 @@
     )
     print("✓ Test 7 passed")
 
+    print("Test 8: daemon emits structured JSON logs without leaking tokens...")
+    import json
+
+    journal_lines = [
+        line
+        for line in machine.succeed(
+            "journalctl --no-pager -o cat -u github-agent-authd.service"
+        ).splitlines()
+        if line.startswith("{")
+    ]
+    assert journal_lines, "expected JSON log lines from github-agent-authd"
+    records = [json.loads(line) for line in journal_lines]
+    assert all("repo-token-1" not in line for line in journal_lines), (
+        f"token leaked into journal: {journal_lines}"
+    )
+    assert any(
+        r.get("msg") == "token issued"
+        and r.get("repo") == "test/repo"
+        and r.get("installation_id") == 101
+        for r in records
+    ), records
+    assert any(
+        r.get("msg") == "token request failed"
+        and r.get("repo") == "test/missing"
+        and r.get("kind") == "unknown_installation"
+        for r in records
+    ), records
+    print("✓ Test 8 passed")
+
     print("✅ All tests passed!")
   '';
 }

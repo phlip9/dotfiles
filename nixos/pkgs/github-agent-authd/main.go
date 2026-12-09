@@ -41,7 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -211,24 +211,41 @@ type accessTokenResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// newLogger builds a JSON slog logger without timestamps (journald adds _time).
+func newLogger(writer io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(writer, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			if attr.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return attr
+		},
+	}))
+}
+
+// logFatal emits a structured error record and exits with status 1.
+func logFatal(msg string, err error) {
+	slog.Error(msg, "err", err.Error())
+	os.Exit(1)
+}
+
 // main loads configuration, initializes the broker, and serves local HTTP.
 func main() {
-	// Keep logs raw. journald already annotates with timestamps/metadata.
-	log.SetFlags(0)
+	slog.SetDefault(newLogger(os.Stderr))
 
 	cfg, err := loadConfigFromEnv()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		logFatal("config error", err)
 	}
 
 	privateKey, err := readPrivateKey(cfg.AppKeyPath)
 	if err != nil {
-		log.Fatalf("read app private key: %v", err)
+		logFatal("read app private key failed", err)
 	}
 
 	listener, err := openListener()
 	if err != nil {
-		log.Fatalf("open listener: %v", err)
+		logFatal("open listener failed", err)
 	}
 	defer listener.Close()
 
@@ -249,14 +266,14 @@ func main() {
 
 	srv.startIdleShutdownMonitor(server)
 
-	log.Printf(
-		"github-agent-authd: ready idle_shutdown_timeout=%s",
-		cfg.IdleShutdownTimeout,
+	slog.Info(
+		"ready",
+		"idle_shutdown_timeout", cfg.IdleShutdownTimeout.String(),
 	)
 
 	if err := server.Serve(listener); err != nil &&
 		!errors.Is(err, http.ErrServerClosed) {
-		log.Fatalf("http server: %v", err)
+		logFatal("http server failed", err)
 	}
 }
 
@@ -335,10 +352,10 @@ func (s *apiServer) startIdleShutdownMonitor(server shutdowner) {
 				continue
 			}
 
-			log.Printf(
-				"idle shutdown: idle_for=%s timeout=%s",
-				idleFor,
-				s.idleShutdownTimeout,
+			slog.Info(
+				"idle shutdown",
+				"idle_for", idleFor.String(),
+				"timeout", s.idleShutdownTimeout.String(),
 			)
 
 			shutdownCtx, cancel := context.WithTimeout(
@@ -348,7 +365,7 @@ func (s *apiServer) startIdleShutdownMonitor(server shutdowner) {
 			err := server.Shutdown(shutdownCtx)
 			cancel()
 			if err != nil {
-				log.Printf("idle shutdown error: %v", err)
+				slog.Error("idle shutdown failed", "err", err.Error())
 			}
 			return
 		}
@@ -596,23 +613,24 @@ func (s *apiServer) handleRepoToken(
 	fullRepo := owner + "/" + repo
 	if err != nil {
 		status, kind := mapError(err)
-		log.Printf(
-			"repo=%s latency_ms=%d kind=%s err=%q",
-			fullRepo,
-			latencyMs,
-			kind,
-			err.Error(),
+		slog.Error(
+			"token request failed",
+			"repo", fullRepo,
+			"latency_ms", latencyMs,
+			"kind", kind,
+			"err", err.Error(),
 		)
 		writeJSONError(writer, status, kind, err.Error())
 		return
 	}
 
-	log.Printf(
-		"repo=%s installation_id=%d cache_outcome=%s latency_ms=%d",
-		fullRepo,
-		result.InstallationID,
-		result.CacheOutcome.String(),
-		latencyMs,
+	// Never log result.Token.
+	slog.Info(
+		"token issued",
+		"repo", fullRepo,
+		"installation_id", result.InstallationID,
+		"cache_outcome", result.CacheOutcome.String(),
+		"latency_ms", latencyMs,
 	)
 
 	// Return token payload on success.
@@ -678,7 +696,7 @@ func writeJSON(writer http.ResponseWriter, statusCode int, payload any) {
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(payload); err != nil {
-		log.Printf("response encode error: %v", err)
+		slog.Error("response encode failed", "err", err.Error())
 	}
 }
 
