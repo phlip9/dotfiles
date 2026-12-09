@@ -496,7 +496,7 @@ in
             )
             assert 'pyroscope.ebpf "host"' in config, config
             assert 'loki.source.journal "host"' in config, config
-            assert 'batch_wait = "250ms"' in config, config
+            assert 'flush_timeout = "250ms"' in config, config
             journal_gid = machine.succeed(
                 "getent group systemd-journal | cut -d: -f3",
                 timeout=CMD_TIMEOUT,
