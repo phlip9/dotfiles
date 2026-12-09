@@ -576,7 +576,6 @@ $ curl -sS -H "$AUTH" $VL/query -d start=-1d -d end=now \
 
 ## Future Work
 
-- **Additional exporters**: SMART/NVMe wear (`exporters.smartctl`), nginx
-  per-vhost status codes + latency (access log or VTS module).
+- **Additional exporters**: SMART/NVMe wear (`exporters.smartctl`).
 - **Profiling**: size retention, `MemoryMax`, and `PyroscopeDiskHigh` from
   measured data; DWARF inline frames; app-side memory/mutex pprof.

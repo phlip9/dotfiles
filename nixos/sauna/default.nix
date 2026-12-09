@@ -123,6 +123,7 @@ in
       # OTel HTTP Semantic Conventions JSON access log. Query strings are
       # excluded ($uri, $referer_no_args) to avoid leaking OAuth/callback
       # params. Keep logError as syslog text for warn/err/crit priorities.
+      # Keep in sync: nixos/sauna/grafana/nginx.json "Requests by vhost"
       log_format main escape=json '{'
         '"msg":"$status $request_method $server_name$uri ($request_time s)",'
         '"http.request.method":"$request_method",'
