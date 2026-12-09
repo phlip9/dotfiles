@@ -124,13 +124,13 @@ class LogsTest(unittest.TestCase):
     def test_logs_queries(self) -> None:
         # Fixed datasource (no var), the plugin's group + query type.
         d = Dashboard("t")
-        d.logs("logs", "Lines", "d", "{a} | fields _msg", max_lines=50)
+        d.logs("logs", "Lines", "d", "{a} | delete _BOOT_ID", max_lines=50)
         d.timeseries("ts", "T", "d", [("{a} | stats count() n", "{{x}}")],
                      logs=True)
         query = d.find("logs")["data"]["spec"]["queries"][0]["spec"]["query"]
         self.assertEqual(query["group"], LOGS_GROUP)
         self.assertEqual(query["datasource"], {"name": "victorialogs"})
-        self.assertEqual(query["spec"], {"expr": "{a} | fields _msg",
+        self.assertEqual(query["spec"], {"expr": "{a} | delete _BOOT_ID",
                                          "queryType": "instant",
                                          "maxLines": 50})
         self.assertEqual(d.query("ts"), {"expr": "{a} | stats count() n",

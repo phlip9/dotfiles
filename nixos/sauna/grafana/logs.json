@@ -160,7 +160,7 @@
                       "group": "victoriametrics-logs-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "{host_name=\"$instance\", service_name in($service_name)} level:in($level) (* $search) | fields _time, _stream, _stream_id, level, service_name, _SYSTEMD_UNIT, _SYSTEMD_USER_UNIT, SYSLOG_IDENTIFIER, _PID, _msg",
+                        "expr": "{host_name=\"$instance\", service_name in($service_name)} level:in($level) (* $search) | delete COREDUMP_ENVIRON, _BOOT_ID, PRIORITY, _TRANSPORT, _AUDIT_*, _CAP_EFFECTIVE, _CMDLINE, _COMM, _EXE, _GID, _HOSTNAME, _KERNEL_*, _LINE_BREAK, _MACHINE_ID, _RUNTIME_SCOPE, _SELINUX_CONTEXT, _SOURCE_*, _STREAM_ID, _SYSTEMD_CGROUP, _SYSTEMD_INVOCATION_ID, _SYSTEMD_OWNER_UID, _SYSTEMD_SESSION, _SYSTEMD_SLICE, _SYSTEMD_USER_SLICE, _UDEV_*, _UID, CODE_*, CPU_USAGE_NSEC, INVOCATION_ID, IO_METRIC_*, IP_METRIC_*, JOB_*, MEMORY_*, MESSAGE_ID, SYSLOG_FACILITY, SYSLOG_PID, SYSLOG_RAW, SYSLOG_TIMESTAMP, TID, USER_INVOCATION_ID",
                         "maxLines": 500,
                         "queryType": "instant"
                       },
@@ -229,7 +229,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(increase({__name__=~\"loki_write_dropped_entries_total|loki_process_dropped_lines_total|loki_source_journal_target_parsing_errors_total|loki_source_journal_target_truncated_entries_total\", instance=~\"$instance\"}[$__interval])) or vector(0)",
+                        "expr": "sum(increase({__name__=~\"otelcol_exporter_send_failed_log_records_total|otelcol_exporter_enqueue_failed_log_records_total|loki_source_journal_target_parsing_errors_total|loki_source_journal_target_truncated_entries_total\", instance=~\"$instance\"}[$__interval])) or vector(0)",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -247,7 +247,7 @@
               "transformations": []
             }
           },
-          "description": "Must be 0. This host's entries not shipped (push 4xx, oversized entry or JSON line) or w/ a field cut to 256 KiB. They stay in the local journal. Series only exist after the first event.",
+          "description": "Must be 0. This host's entries not shipped (push failure, queue overflow, oversized entry) or w/ a field cut to 256 KiB. They stay in the local journal. Series only exist after the first event.",
           "id": 5,
           "links": [],
           "title": "Dropped / truncated",
@@ -484,7 +484,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(rate(loki_write_sent_entries_total{instance=~\"$instance\"}[$__rate_interval]))",
+                        "expr": "sum(rate(otelcol_exporter_sent_log_records_total{instance=~\"$instance\"}[$__rate_interval]))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -569,7 +569,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "histogram_quantile(0.99, sum by (le) (running_sum(increase(loki_write_entry_propagation_latency_seconds_bucket{instance=~\"$instance\"}[$__interval]))))",
+                        "expr": "histogram_quantile(0.99, sum by (le) (running_sum(increase(http_client_request_duration_seconds_bucket{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\"}[$__interval]))))",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -587,10 +587,10 @@
               "transformations": []
             }
           },
-          "description": "p99 time from journal read to a successful push (this host), over the range. Coarse buckets (0.5, 1, 5, 10, 30s): ~5s = all under 5s. Local pushes batch for 1s, remote ones for 15s.",
+          "description": "p99 HTTP push duration (this host), over the range. Local pushes hit loopback VL; remote ones go over HTTPS.",
           "id": 14,
           "links": [],
-          "title": "Ship lag p99",
+          "title": "Push latency p99",
           "vizConfig": {
             "group": "stat",
             "kind": "VizConfig",
@@ -778,7 +778,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(increase(loki_write_batch_retries_total{instance=~\"$instance\"}[$__interval]))",
+                        "expr": "sum(increase(http_client_request_duration_seconds_count{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\", http_response_status_code!~\"2..\"}[$__interval])) or vector(0)",
                         "instant": false,
                         "legendFormat": "",
                         "range": true
@@ -796,10 +796,10 @@
               "transformations": []
             }
           },
-          "description": "Failed pushes retried in range (network, 5xx, 429), this host. phlipdesk: a few per resume from suspend.",
+          "description": "Failed HTTP pushes in range (network, 5xx, 429, 4xx), this host. phlipdesk: a few per resume from suspend.",
           "id": 15,
           "links": [],
-          "title": "Push retries",
+          "title": "Push errors",
           "vizConfig": {
             "group": "stat",
             "kind": "VizConfig",
@@ -1570,6 +1570,21 @@
                   {
                     "matcher": {
                       "id": "byName",
+                      "options": "trace"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "fixedColor": "#424242",
+                          "mode": "fixed"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
                       "options": "info"
                     },
                     "properties": [
@@ -1739,9 +1754,9 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(rate(loki_write_sent_bytes_total{instance=~\"$instance\"}[$__rate_interval]))",
+                        "expr": "sum(rate(http_client_request_body_size_bytes_sum{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\"}[$__rate_interval]))",
                         "instant": false,
-                        "legendFormat": "shipped",
+                        "legendFormat": "OTLP payload attempted",
                         "range": true
                       },
                       "version": "v0"
@@ -1775,7 +1790,7 @@
               "transformations": []
             }
           },
-          "description": "Shipped by this host (uncompressed lines) and ingested by VictoriaLogs (all hosts).",
+          "description": "OTLP protobuf payload bytes attempted by this host (uncompressed, incl. retries) and bytes ingested by VictoriaLogs (all hosts).",
           "id": 17,
           "links": [],
           "title": "Bytes/s",
@@ -2032,7 +2047,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(rate(loki_write_sent_entries_total{instance=~\"$instance\"}[$__rate_interval]))",
+                        "expr": "sum(rate(otelcol_exporter_sent_log_records_total{instance=~\"$instance\"}[$__rate_interval]))",
                         "instant": false,
                         "legendFormat": "shipped",
                         "range": true
@@ -2168,9 +2183,9 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum by (reason) (increase(loki_write_dropped_entries_total{instance=~\"$instance\"}[$__interval]))",
+                        "expr": "sum(increase(otelcol_exporter_send_failed_log_records_total{instance=~\"$instance\"}[$__interval]))",
                         "instant": false,
-                        "legendFormat": "push {{reason}}",
+                        "legendFormat": "push failed",
                         "range": true
                       },
                       "version": "v0"
@@ -2189,9 +2204,9 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum by (reason) (increase(loki_process_dropped_lines_total{instance=~\"$instance\"}[$__interval]))",
+                        "expr": "sum(increase(otelcol_exporter_enqueue_failed_log_records_total{instance=~\"$instance\"}[$__interval]))",
                         "instant": false,
-                        "legendFormat": "line {{reason}}",
+                        "legendFormat": "queue dropped",
                         "range": true
                       },
                       "version": "v0"
@@ -2270,7 +2285,7 @@
               "transformations": []
             }
           },
-          "description": "Must stay 0. Host: push drops by reason, oversized entries (read errors) + JSON lines, truncated fields. Server: rows dropped at ingest. Some series only exist after the first event.",
+          "description": "Must stay 0. Host: push failures, queue drops, oversized entries (read errors), truncated fields. Server: rows dropped at ingest. Some series only exist after the first event.",
           "id": 18,
           "links": [],
           "title": "Drops + truncations",
@@ -2856,7 +2871,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "histogram_quantile(0.5, sum by (le) (rate(loki_write_request_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.5, sum by (le) (rate(http_client_request_duration_seconds_bucket{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "push p50",
                         "range": true
@@ -2877,7 +2892,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "histogram_quantile(0.99, sum by (le) (rate(loki_write_request_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.99, sum by (le) (rate(http_client_request_duration_seconds_bucket{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\"}[$__rate_interval])))",
                         "instant": false,
                         "legendFormat": "push p99",
                         "range": true
@@ -2886,34 +2901,13 @@
                     },
                     "refId": "B"
                   }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "${DS_PROMETHEUS}"
-                      },
-                      "group": "victoriametrics-metrics-datasource",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "expr": "histogram_quantile(0.99, sum by (le) (rate(loki_write_entry_propagation_latency_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
-                        "instant": false,
-                        "legendFormat": "entry lag p99",
-                        "range": true
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "C"
-                  }
                 }
               ],
               "queryOptions": {},
               "transformations": []
             }
           },
-          "description": "Push request duration p50/p99 and entry lag p99 (journal read -\u003e pushed), this host.",
+          "description": "Push request duration p50/p99, this host.",
           "id": 19,
           "links": [],
           "title": "Push latency",
@@ -3013,9 +3007,9 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum by (status_code) (rate(loki_write_request_duration_seconds_count{instance=~\"$instance\"}[$__rate_interval]))",
+                        "expr": "sum by (http_response_status_code) (rate(http_client_request_duration_seconds_count{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\", http_response_status_code!=\"\"}[$__rate_interval]))",
                         "instant": false,
-                        "legendFormat": "{{status_code}}",
+                        "legendFormat": "{{http_response_status_code}}",
                         "range": true
                       },
                       "version": "v0"
@@ -3034,9 +3028,9 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum(rate(loki_write_batch_retries_total{instance=~\"$instance\"}[$__rate_interval]))",
+                        "expr": "sum by (error_type) (rate(http_client_request_duration_seconds_count{component_id=~\"otelcol\\\\.exporter\\\\.otlphttp\\\\..*\", instance=~\"$instance\", error_type!=\"\"}[$__rate_interval]))",
                         "instant": false,
-                        "legendFormat": "retries",
+                        "legendFormat": "{{error_type}}",
                         "range": true
                       },
                       "version": "v0"
@@ -3049,7 +3043,7 @@
               "transformations": []
             }
           },
-          "description": "Push requests/s by HTTP status (-1 = network error), and retries, this host.",
+          "description": "Push requests/s by HTTP status and transport error, this host.",
           "id": 20,
           "links": [],
           "title": "Pushes by status",
@@ -3590,7 +3584,7 @@
                       "group": "victoriametrics-metrics-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "expr": "sum by (path) (rate(vl_http_requests_total{job=\"victorialogs\", path=~\"/insert/loki/.*|/select/logsql/.*\"}[$__rate_interval])) \u003e 0",
+                        "expr": "sum by (path) (rate(vl_http_requests_total{job=\"victorialogs\", path=~\"/insert/opentelemetry/.*|/select/logsql/.*\"}[$__rate_interval])) \u003e 0",
                         "instant": false,
                         "legendFormat": "{{path}}",
                         "range": true
@@ -4258,7 +4252,7 @@
             "text": "All",
             "value": "$__all"
           },
-          "description": "Journal PRIORITY: emerg alert crit error = error-level.",
+          "description": "Normalized log level (syslog + trace): emerg alert crit error = error-level.",
           "hide": "dontHide",
           "includeAll": true,
           "label": "level",
@@ -4304,9 +4298,14 @@
               "selected": false,
               "text": "debug",
               "value": "debug"
+            },
+            {
+              "selected": false,
+              "text": "trace",
+              "value": "trace"
             }
           ],
-          "query": "emerg,alert,crit,error,warning,notice,info,debug",
+          "query": "emerg,alert,crit,error,warning,notice,info,debug,trace",
           "skipUrlSync": false,
           "valuesFormat": "csv"
         }

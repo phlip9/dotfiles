@@ -143,17 +143,26 @@ LOGS_DS: JsonObj = {"name": "victorialogs"}
 # pipe per step, `hits` = row counts per step (legend = raw JSON labels;
 # prefer `statsRange`).
 LogsQueryType = Literal["instant", "stats", "statsRange", "hits"]
-# Journal PRIORITY names, most severe first (`level` field).
+# Normalized log levels, most severe first (`level` field: syslog + trace).
 LEVELS = ("emerg", "alert", "crit", "error", "warning", "notice", "info",
-          "debug")
-# Error-level entries: PRIORITY <= 3.
+          "debug", "trace")
+# Error-level entries: PRIORITY <= 3 or parsed error/crit/fatal.
 LEVEL_ERRORS = "level:in(emerg,alert,crit,error)"
-# Row fields a logs panel loads: `_stream` + `_stream_id` keep "Show
-# context" working; the rest stays out of the response (journal rows carry
-# ~30 fields, incl. `_CMDLINE`).
-LOG_FIELDS = ("_time, _stream, _stream_id, level, service_name, "
-              "_SYSTEMD_UNIT, _SYSTEMD_USER_UNIT, SYSLOG_IDENTIFIER, _PID, "
-              "_msg")
+# Journald noise fields dropped in Logs panels (`| delete ` + LOG_DELETE):
+# keeps `_stream` + `_stream_id` for "Show context", useful journald fields,
+# and all unpacked structured app fields while hiding low-value metadata and
+# historical pre-OTLP systemd internals (incl. retained `COREDUMP_ENVIRON`)
+# until 90d retention expires.
+LOG_DELETE = (
+    "COREDUMP_ENVIRON, _BOOT_ID, PRIORITY, _TRANSPORT, _AUDIT_*, "
+    "_CAP_EFFECTIVE, _CMDLINE, _COMM, _EXE, _GID, _HOSTNAME, _KERNEL_*, "
+    "_LINE_BREAK, _MACHINE_ID, _RUNTIME_SCOPE, _SELINUX_CONTEXT, _SOURCE_*, "
+    "_STREAM_ID, _SYSTEMD_CGROUP, _SYSTEMD_INVOCATION_ID, _SYSTEMD_OWNER_UID, "
+    "_SYSTEMD_SESSION, _SYSTEMD_SLICE, _SYSTEMD_USER_SLICE, _UDEV_*, _UID, "
+    "CODE_*, CPU_USAGE_NSEC, INVOCATION_ID, IO_METRIC_*, IP_METRIC_*, "
+    "JOB_*, MEMORY_*, MESSAGE_ID, SYSLOG_FACILITY, SYSLOG_PID, SYSLOG_RAW, "
+    "SYSLOG_TIMESTAMP, TID, USER_INVOCATION_ID"
+)
 # Logs panel `displayedFields` name of the log line itself.
 LOG_BODY = "___LOG_LINE_BODY___"
 # The logs dashboard (nixos/sauna/grafana/logs.json).
@@ -801,7 +810,7 @@ class Dashboard:
     def logs(self, key: str, title: str, desc: str, expr: str,
              max_lines: int = 200, controls: bool = False) -> str:
         """Logs panel of LogsQL `expr` (newest first, `max_lines` rows).
-        End `expr` w/ `"| fields " + LOG_FIELDS`; the unit (`service_name`)
+        End `expr` w/ `"| delete " + LOG_DELETE`; the unit (`service_name`)
         shows before each line. controls=True: the panel's side controls
         (order, wrap, dedup, download)."""
         options = {
