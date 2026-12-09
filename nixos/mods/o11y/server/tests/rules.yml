@@ -452,21 +452,19 @@ tests:
         alertname: VictoriaLogsNotStoring
         exp_alerts: []
 
-  # Alloy creates the drop counter at 0 per reason. 3 entries dropped at
-  # 10m fire at once, for the 15m window.
-  - name: LogsDropped fires on any dropped batch
+  # Alloy creates drop counters on first failure. 3 failed records at 10m
+  # fire at once, for the 15m window.
+  - name: LogsDropped fires on send or enqueue failures
     interval: 1m
     input_series:
       - series: >-
-          loki_write_dropped_entries_total{job="alloy", instance="sauna",
-          component_id="loki.write.local", host="127.0.0.1:9428",
-          reason="ingester_error"}
-        values: 0x9 3x30
+          otelcol_exporter_send_failed_log_records_total{job="alloy",
+          instance="sauna", component_id="otelcol.exporter.otlphttp.local"}
+        values: 0x9 2x30
       - series: >-
-          loki_write_dropped_entries_total{job="alloy", instance="sauna",
-          component_id="loki.write.local", host="127.0.0.1:9428",
-          reason="batch_too_large"}
-        values: 0x40
+          otelcol_exporter_enqueue_failed_log_records_total{job="alloy",
+          instance="sauna", component_id="otelcol.exporter.otlphttp.local"}
+        values: 0x9 1x30
     alert_rule_test:
       - eval_time: 9m
         groupname: logs
@@ -482,7 +480,7 @@ tests:
             exp_annotations:
               summary: Alloy dropped 3 log entries in 15m
               description: >-
-                journalctl -u alloy -g 'dropping data' (check HTTP status)
+                journalctl -u alloy (check OTLP exporter HTTP status)
       - eval_time: 24m
         groupname: logs
         alertname: LogsDropped
@@ -497,8 +495,8 @@ tests:
     interval: 1m
     input_series:
       - series: >-
-          loki_write_dropped_entries_total{job="alloy", instance="sauna",
-          reason="ingester_error"}
+          otelcol_exporter_send_failed_log_records_total{job="alloy",
+          instance="sauna", component_id="otelcol.exporter.otlphttp.local"}
         values: _x10 2x30
     alert_rule_test:
       - eval_time: 12m
@@ -511,20 +509,20 @@ tests:
             exp_annotations:
               summary: Alloy dropped 2 log entries in 15m
               description: >-
-                journalctl -u alloy -g 'dropping data' (check HTTP status)
+                journalctl -u alloy (check OTLP exporter HTTP status)
 
-  # Too-long lines are dropped by design, and other hosts aren't alerted.
-  # sauna has no write drop series at all (absent = 0).
-  - name: LogsDropped ignores too_long drops + other hosts
+  # Read-time oversized entry skips are dropped by design, and other hosts
+  # aren't alerted. sauna has no exporter drop series at all (absent = 0).
+  - name: LogsDropped ignores read skips + other hosts
     interval: 1m
     input_series:
       - series: >-
-          loki_process_dropped_lines_total{job="alloy", instance="sauna",
-          component_id="loki.process.journal", reason="too_long"}
+          loki_source_journal_target_parsing_errors_total{job="alloy",
+          instance="sauna", error="entry_too_large"}
         values: _x5 1+1x30
       - series: >-
-          loki_write_dropped_entries_total{job="alloy", instance="phlipdesk",
-          reason="ingester_error"}
+          otelcol_exporter_send_failed_log_records_total{job="alloy",
+          instance="phlipdesk", component_id="otelcol.exporter.otlphttp.remote"}
         values: 0+10x40
     alert_rule_test:
       - eval_time: 20m

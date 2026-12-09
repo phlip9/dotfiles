@@ -773,10 +773,10 @@ let
           ];
         };
       }
-      # Fires immediately when an alerted host's Alloy drops log batches:
-      # non-retryable 4xx (except 429, e.g. 401 or 400) or batches left over at
-      # the shutdown drain deadline. Oversized entries dropped by design are
-      # tracked separately in Alloy's parsing/process metrics.
+      # Fires immediately when an alerted host's Alloy drops log records:
+      # permanent send failures (non-retryable 4xx/500, shutdown cancel) or
+      # queue enqueue failures. Oversized entries skipped at journal read are
+      # tracked separately in `loki_source_journal_target_parsing_errors_total`.
       #
       # Uses `increase` (not `increase_pure`) so a counter returning after a
       # scrape gap at its old value does not fire.
@@ -784,13 +784,14 @@ let
       {
         alert = "LogsDropped";
         expr = lib.concatStrings [
-          "sum by (instance) (increase(loki_write_dropped_entries_total"
-          "{${inst}}[15m])) > 0"
+          "sum by (instance) (increase({__name__=~"
+          ''"otelcol_exporter_(send|enqueue)_failed_log_records_total", ''
+          "${inst}}[15m])) > 0"
         ];
         labels.severity = "warn";
         annotations = {
           summary = "Alloy dropped {{ $value | humanize }} log entries in 15m";
-          description = "journalctl -u alloy -g 'dropping data' (check HTTP status)";
+          description = "journalctl -u alloy (check OTLP exporter HTTP status)";
         };
       }
     ];

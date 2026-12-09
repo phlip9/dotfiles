@@ -55,13 +55,12 @@ let
   # disk" descriptions.
   maxDiskSpaceUsage = "20GiB";
 
-  # Max decoded Loki push size (default 64 MiB). VL reads the snappy header
-  # before allocating, so this also bounds per-insert buffers. A full Alloy
-  # batch decodes to <= ~1.2 MiB (1 MiB batch_size + labels + protobuf framing;
-  # lines > 1 MiB are dropped in ../collector/logs.nix).
-  # see: <VictoriaMetrics>/lib/protoparser/protoparserutil/compress_reader.go
+  # Max decoded OTLP push size (default 64 MiB). Alloy caps post-transform
+  # exporter batches at 1 MiB (../collector/logs.nix), so 4 MiB leaves generous
+  # framing headroom while bounding per-insert decode buffers.
+  # see: <VictoriaLogs>/app/vlinsert/opentelemetry/opentelemetry.go
   # see: ./ingest.nix
-  lokiMaxRequestSize = "4MiB";
+  otlpMaxRequestSize = "4MiB";
 
   # --- query listener --- #
 
@@ -217,7 +216,7 @@ in
         "-storage.minFreeDiskSpaceBytes=${cfgL.minFreeDiskSpace}"
         "-retention.maxDiskSpaceUsageBytes=${maxDiskSpaceUsage}"
         "-memory.allowedBytes=${memoryAllowed}"
-        "-loki.maxRequestSize=${lokiMaxRequestSize}"
+        "-opentelemetry.maxRequestSize=${otlpMaxRequestSize}"
         # Single-node deployment; disable cluster RPC endpoints.
         "-internalinsert.disable"
         "-internalselect.disable"

@@ -26,7 +26,10 @@ in
 
   globalTimeout = 300;
 
-  extraPythonPackages = ps: [ ps.python-snappy ];
+  extraPythonPackages = ps: [
+    ps.python-snappy
+    ps.zstandard
+  ];
 
   defaults =
     { phlipPkgs, ... }:
@@ -204,6 +207,7 @@ in
     import time
 
     import snappy
+    import zstandard
 
     from testlib import (
         CMD_TIMEOUT,
@@ -233,9 +237,10 @@ in
     INGEST = f"{BASE}/o11y"
     WRITE = f"{INGEST}/metrics/api/v1/write"
     PUSH = f"{INGEST}/profiles/push.v1.PusherService/Push"
-    LOGS = f"{INGEST}/logs/insert/loki/api/v1/push"
+    LOGS = f"{INGEST}/logs/insert/opentelemetry/v1/logs"
     PROTOBUF = "Content-Type: application/x-protobuf"
     SNAPPY = "Content-Encoding: snappy"
+    ZSTD = "Content-Encoding: zstd"
     PASSWORDS = json.loads(${builtins.toJSON (builtins.toJSON passwords)})
     COLLECTOR = ("collector", PASSWORDS["collector"])
     COLLECTOR2 = ("collector2", PASSWORDS["collector2"])
@@ -254,7 +259,7 @@ in
         (collector, [
             "journalctl --no-pager -o cat -u vmagent | tail -n 40",
             "journalctl --no-pager -o cat -u alloy | tail -n 40",
-            f"{CURL} {ALLOY_URL}/metrics | grep -E '^loki_write_'",
+            f"{CURL} {ALLOY_URL}/metrics | grep -E '^(otelcol_exporter_|http_client_)'",
         ]),
     ]
 
@@ -282,29 +287,31 @@ in
         )
         return snappy.compress(proto_field(1, series + proto_field(2, sample)))
 
-    # Loki PushRequest: one labeled stream and a timestamped JSON log line.
-    def loki_request(
+    # OTLP ExportLogsServiceRequest: one ResourceLogs -> ScopeLogs -> LogRecord.
+    def otlp_kv(key: str, value: str) -> bytes:
+        any_str = proto_field(1, value.encode())
+        return proto_field(1, key.encode()) + proto_field(2, any_str)
+
+    def otlp_request(
         mark: str, *,
-        labels: str = 'job="discard"',
-        fields: dict[str, str] | None = None,
-        metadata_host: str | None = None,
+        resource_attrs: dict[str, str] | None = None,
+        record_attrs: dict[str, str] | None = None,
     ) -> bytes:
-        sec, nanos = divmod(time.time_ns(), 10**9)
-        timestamp = b"\x08" + varint(sec) + b"\x10" + varint(nanos)
-        line = {
-            "MESSAGE": f"ingest {mark}", "O11Y_MARK": mark, **(fields or {}),
-        }
-        entry = proto_field(1, timestamp)
-        entry += proto_field(2, json.dumps(line).encode())
-        if metadata_host is not None:
-            metadata = proto_field(1, b"host_name") + proto_field(
-                2, metadata_host.encode()
-            )
-            entry += proto_field(3, metadata)
-        stream = '{service_name="crafted",' + labels + '}'
-        return snappy.compress(proto_field(
-            1, proto_field(1, stream.encode()) + proto_field(2, entry)
-        ))
+        ts = b"\x09" + struct.pack("<Q", time.time_ns())
+        body = proto_field(5, proto_field(1, f"ingest {mark}".encode()))
+        attrs = {"service_name": "crafted", "o11y_mark": mark, **(record_attrs or {})}
+        rec = ts + body + b"".join(
+            proto_field(6, otlp_kv(k, v)) for k, v in attrs.items()
+        )
+        scope_logs = proto_field(2, rec)
+        res = b"".join(
+            proto_field(1, otlp_kv(k, v))
+            for k, v in (resource_attrs or {}).items()
+        )
+        res_logs = (proto_field(1, res) if res else b"") + proto_field(
+            2, scope_logs
+        )
+        return zstandard.ZstdCompressor().compress(proto_field(1, res_logs))
 
     # Send a fixture from the collector. Keep HTTP status even if nginx
     # stops reading the body as soon as it rejects an oversized upload.
@@ -349,21 +356,18 @@ in
             running = "systemctl show -p InvocationID -p ActiveState alloy"
             invocation = collector.succeed(running, timeout=CMD_TIMEOUT)
             assert "ActiveState=active" in invocation, invocation
-            # Exercise a near-limit Alloy batch over the real TLS path.
-            size = 259_000
             journal_emit(collector, "o11y-remote", [{
-                "MESSAGE": "ingest remote", "O11Y_MARK": "remote",
+                "MESSAGE": '{"msg":"ingest remote","level":"warning","req_id":"r1"}',
                 "COREDUMP_ENVIRON": "O11Y_TOKEN=secret",
-                **{f"O11Y_BIG{i}": {"repeat": "x", "count": size}
-                   for i in range(4)},
             }])
             journal_emit(server, "o11y-local", [{
-                "MESSAGE": "ingest local", "O11Y_MARK": "local",
+                "MESSAGE": "ingest local",
             }])
+            # Wait until Alloy has tried at least one push before nginx starts.
             wait_for_cmd(
                 collector,
                 f"{CURL} -f {ALLOY_URL}/metrics "
-                "| awk '/^loki_write_batch_retries_total/ && $NF > 0 {ok=1} "
+                "| awk '/^http_client_request_duration_seconds_count.*otelcol\\.exporter\\.otlphttp\\.remote/ && $NF > 0 {ok=1} "
                 "END {exit !ok}'",
             )
             server.succeed(
@@ -376,8 +380,9 @@ in
                 (f"{INGEST}/metrics/api/v1/query?query=up", "GET", "404"),
                 (f"{INGEST}/profiles/ingest", "POST", "404"),
                 (f"{INGEST}/logs/insert/jsonline", "POST", "404"),
+                (f"{INGEST}/logs/insert/loki/api/v1/push", "POST", "404"),
                 (f"{INGEST}/logs/select/logsql/query", "GET", "404"),
-                (f"{BASE}/insert/loki/api/v1/push", "POST", "404"),
+                (f"{BASE}/insert/opentelemetry/v1/logs", "POST", "404"),
                 (WRITE, "GET", "403"),
                 (PUSH, "GET", "403"),
                 (LOGS, "GET", "403"),
@@ -414,32 +419,31 @@ in
                 {"__name__": "o11y_test_second", "instance": "collector2"},
             ], got
 
-        with subtest("Loki ingest pins host, stream fields, and tenant"):
-            first = loki_request(
-                "label", labels='host_name="spoof",job="discard"'
+        with subtest("OTLP ingest pins host, stream fields, and tenant"):
+            first = otlp_request(
+                "res", resource_attrs={"host_name": "spoof"},
             )
-            # Unlike the pinned upstream params, these would change how the
-            # row parses if forwarded. The tenant headers take a separate path.
             headers = (
-                PROTOBUF, SNAPPY, "VL-Loki-Message-Fields-Prefix: spoof.",
+                PROTOBUF, ZSTD,
+                "VL-Extra-Fields: host_name=spoof",
                 "AccountID: 7", "ProjectID: 9",
             )
             assert post(
-                f"{LOGS}?disable_message_parsing=1", first, headers=headers,
-            ) == "204"
-            spoofed = {"host_name": "collector", "_stream": "{}"}
+                f"{LOGS}?extra_fields=host_name=spoof", first, headers=headers,
+            ) == "200"
             assert post(
-                LOGS, loki_request("json", fields=spoofed), auth=COLLECTOR2,
-            ) == "204"
-            assert post(
-                LOGS, loki_request("metadata", metadata_host="spoof")
-            ) == "204"
+                LOGS,
+                otlp_request("rec", record_attrs={"host_name": "collector"}),
+                auth=COLLECTOR2,
+                headers=(PROTOBUF, ZSTD),
+            ) == "200"
 
-            assert post(LOGS, loki_request("denied"), auth=None) == "401"
-            # Rollout probe (RUNBOOKS.md): a 1-byte snappy block decodes to an
-            # empty PushRequest, so route + auth + decode pass w/o a row.
-            assert post(LOGS, b"\x00") == "204"
-            # Form params and Loki JSON are outside Alloy's wire contract.
+            assert post(LOGS, otlp_request("denied"), auth=None, headers=(PROTOBUF, ZSTD)) == "401"
+            # Rollout probe (RUNBOOKS.md): empty zstd-compressed OTLP protobuf
+            # decodes to 0 rows while checking route + auth + decode.
+            empty_zstd = zstandard.ZstdCompressor().compress(b"")
+            assert post(LOGS, empty_zstd, headers=(PROTOBUF, ZSTD)) == "200"
+            # Form params and OTLP JSON are outside Alloy's wire contract.
             for content_type in (
                 "application/x-www-form-urlencoded", "application/json"
             ):
@@ -449,23 +453,19 @@ in
                     headers=[f"Content-Type: {content_type}"],
                 )
                 assert status == "415", (content_type, status)
-            bad_encoding = loki_request("bad-encoding")
+            bad_encoding = otlp_request("bad-encoding")
             assert post(LOGS, bad_encoding, headers=(PROTOBUF,)) == "415"
 
-            expected = {
-                "label": "collector", "json": "collector2",
-                "metadata": "collector",
-            }
+            expected = {"res": "collector", "rec": "collector2"}
             rows = vl_wait_rows(
-                server, "O11Y_MARK:in(label,json,metadata,denied,bad-encoding)",
+                server, "o11y_mark:in(res,rec,denied,bad-encoding)",
                 n=len(expected),
             )
-            marks = sorted(row["O11Y_MARK"] for row in rows)
+            marks = sorted(row["o11y_mark"] for row in rows)
             assert marks == sorted(expected), marks
             for row in rows:
-                mark = row["O11Y_MARK"]
+                mark = row["o11y_mark"]
                 assert_log(row, expected[mark], "crafted", mark)
-                assert "job" not in row, row
             tenants = vl_tenants(server)
             assert tenants == [(0, 0)], tenants
 
@@ -478,13 +478,13 @@ in
             # 15 MiB clears nginx and reaches VictoriaMetrics' Snappy decoder.
             assert post(WRITE, body_file="/tmp/under") == "400"
             assert post(WRITE, body_file="/tmp/over") == "413"
-            assert post(LOGS, body_file="/tmp/log-over") == "413"
-            # Valid Snappy body: small on the wire, >4 MiB after decoding.
-            big = loki_request(
-                "decode-limit", fields={"BIG": "x" * (5 * 1024**2)}
+            assert post(LOGS, body_file="/tmp/log-over", headers=(PROTOBUF, ZSTD)) == "413"
+            # Valid zstd body: tiny on the wire, >4 MiB after decoding.
+            big = otlp_request(
+                "decode-limit", record_attrs={"BIG": "x" * (5 * 1024**2)}
             )
-            assert post(LOGS, big) == "400"
-            assert vl_query(server, 'O11Y_MARK:="decode-limit"') == []
+            assert post(LOGS, big, headers=(PROTOBUF, ZSTD)) == "400"
+            assert vl_query(server, 'o11y_mark:="decode-limit"') == []
 
         with subtest("profilecli writes a profile over HTTPS with auth"):
             assert batch_requests(
@@ -516,14 +516,12 @@ in
 
         with subtest("remote Alloy catches up while local Alloy ships directly"):
             # Let the retry backoff elapse during the other ingest checks.
-            (row,) = vl_wait_rows(server, 'O11Y_MARK:="remote"')
+            (row,) = vl_wait_rows(server, '_msg:="ingest remote"')
             assert_log(row, "collector", "o11y-remote", "remote")
-            for i in range(4):
-                value = row[f"O11Y_BIG{i}"]
-                assert value == "x" * size, (i, len(value))
-            # Dropped by the server-pinned `ignore_fields`.
+            assert row["level"] == "warning", row
+            assert row["req_id"] == "r1", row
             assert "COREDUMP_ENVIRON" not in row, row.keys()
-            (row,) = vl_wait_rows(server, 'O11Y_MARK:="local"')
+            (row,) = vl_wait_rows(server, '_msg:="ingest local"')
             assert_log(row, "server", "o11y-local", "local")
             assert collector.succeed(running, timeout=CMD_TIMEOUT) == invocation
     except Exception:

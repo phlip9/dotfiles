@@ -26,7 +26,7 @@ rec {
     # Alloy `pyroscope.write` appends `pushProcedure` to `profilesPath`.
     profilesPath = "/profiles";
     pushProcedure = "/push.v1.PusherService/Push";
-    # Alloy `loki.write` posts to `logsPath` + `logsPush.path`.
+    # Alloy `otelcol.exporter.otlphttp` appends `/v1/logs` to `logsPush.basePath`.
     logsPath = "/logs";
 
     # Interpolated unescaped into VM (`extra_label=instance=<user>`) and VL
@@ -35,36 +35,38 @@ rec {
     usernameRegex = "^[A-Za-z0-9_-]+$";
   };
 
-  # VictoriaLogs Loki push endpoint and fixed query params. Used directly by
-  # local collectors and proxied with the authenticated username by remote
-  # ingest.
+  # VictoriaLogs OTLP logs ingest endpoint and fixed params. Local collectors
+  # pass the fields via `VL-*` headers on loopback; remote ingest passes them
+  # via the nginx `proxy_pass` query string with the authenticated username.
   # see: ./logs.nix
   # see: ../server/ingest.nix
-  logsPush = {
-    path = "/insert/loki/api/v1/push";
+  logsPush = rec {
+    basePath = "/insert/opentelemetry";
+    path = "${basePath}/v1/logs";
+
+    # Shared stream, decolorize, and ignore policy.
+    # - `_stream_fields`: keep stream cardinality bounded to host + unit.
+    # - `decolorize_fields`: strip ANSI escapes from `_msg` at ingest.
+    # - `ignore_fields`: drop OTLP boilerplate (`severity_*`, empty `scope.*`)
+    #   and `COREDUMP_ENVIRON` as defense in depth (collector allowlist already
+    #   drops it before export).
+    # see: <VictoriaLogs>/app/vlinsert/opentelemetry/opentelemetry.go
+    # see: <VictoriaLogs>/app/vlinsert/insertutil/common_params.go
+    streamFields = "host_name,service_name";
+    decolorizeFields = "_msg";
+    ignoreFields = "COREDUMP_ENVIRON,severity_number,severity_text,scope.name,scope.version";
 
     # `host` is interpolated unescaped into `extra_fields`, so callers must
     # pass a value matching `ingest.usernameRegex` (or an nginx var validated
     # against it).
-    # see: <VictoriaLogs>/app/vlinsert/insertutil/common_params.go
-    # see: <VictoriaLogs>/lib/logstorage/log_rows.go `GetLogRows`
     query =
       host:
       builtins.concatStringsSep "&" [
-        # Non-stream labels (e.g. `level`) become plain fields.
-        "_stream_fields=host_name,service_name"
+        "_stream_fields=${streamFields}"
         # Server-pinned host_name; overrides any client-supplied value.
         "extra_fields=host_name=${host}"
-        "_msg_field=MESSAGE"
-        # Drop Alloy's mandatory `job` routing label, and coredump rows'
-        # copy of the crashed process's environment (may hold secrets; VL is
-        # readable by any local process on the server). Exact-name field
-        # exclusion at storage, incl. fields unpacked from the JSON line. Case
-        # variants, nested keys, and copies of the value in other fields are
-        # kept; journald field names are flat + uppercase, so Alloy's journal
-        # lines never produce those.
-        # see: <VictoriaLogs>/lib/logstorage/log_rows.go `addFieldsInternal`
-        "ignore_fields=job,COREDUMP_ENVIRON"
+        "decolorize_fields=${decolorizeFields}"
+        "ignore_fields=${ignoreFields}"
       ];
   };
 

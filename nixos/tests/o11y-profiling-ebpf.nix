@@ -884,16 +884,14 @@ in
         # Log push sizes (boot journal catch-up + steady state), for the
         # ingest body limit.
         scrape = alloy_scrape()
-        for hist in ["request_size_bytes", "batch_size_bytes"]:
-            name = f"loki_write_{hist}"
+        for name in [
+            "http_client_request_body_size_bytes",
+            "otelcol_exporter_queue_batch_send_size_bytes",
+        ]:
             count = metric_sum(scrape, f"{name}_count")
             total = metric_sum(scrape, f"{name}_sum")
             print(f"alloy {name}: {count:.0f} pushes, {total:.0f} B, "
                   f"avg {total / max(count, 1):.0f} B")
-        print("\n".join(
-            line for line in scrape
-            if line.startswith("loki_write_request_size_bytes_bucket")
-        ))
         print(machine.succeed(
             "systemctl show alloy pyroscope -p Id -p CPUUsageNSec "
             "-p MemoryCurrent -p MemoryPeak; "

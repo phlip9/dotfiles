@@ -1,9 +1,10 @@
-# Exercise local journald -> Alloy -> VictoriaLogs in one NixOS container.
+# Exercise local journald -> Alloy (OTLP) -> VictoriaLogs in one NixOS container.
 #
-# System, template, PID 1, and per-user entries exercise journal transforms;
-# a fake coredump entry checks that `COREDUMP_ENVIRON` is dropped. Oversized
-# entries exercise both read-time and serialized-line bounds. A clean Alloy
-# restart must resume without losing or replaying entries.
+# System, template, PID 1, and per-user entries exercise journal transforms,
+# allowlist filtering (`COREDUMP_ENVIRON` dropped at Alloy), structured JSON/
+# Pino/logfmt parsing, and canonical `level` normalization. Oversized entries
+# exercise read-time truncation and drop bounds. A clean Alloy restart must
+# resume without losing or replaying entries.
 # see: nixos/mods/o11y/collector/logs.nix
 {
   name = "o11y-logs-collector";
@@ -83,7 +84,6 @@
               builtins.toJSON [
                 {
                   MESSAGE = "o11ylogstmpl %i";
-                  O11Y_MARK = "tmpl-%i";
                 }
               ]
             )
@@ -120,11 +120,6 @@
     MAX_FIELD = 256 * 1024
     TRUNCATED = "loki_source_journal_target_truncated_entries_total"
     SKIPPED = "loki_source_journal_target_parsing_errors_total"
-    DROPPED = "loki_process_dropped_lines_total"
-
-    # Query the marker field so unrelated journal messages stay out of scope.
-    def mark(value: str) -> str:
-        return f"O11Y_MARK:={json.dumps(value)}"
 
     def stream(service: str) -> str:
         return f'{{host_name="machine",service_name={json.dumps(service)}}}'
@@ -133,7 +128,7 @@
         "systemctl status alloy victorialogs --no-pager | head -n 40",
         "journalctl --no-pager -o cat -u alloy | tail -n 40",
         "journalctl --no-pager -o cat -u victorialogs | tail -n 30",
-        f"{CURL} {ALLOY_URL}/metrics | grep -E '^loki_'",
+        f"{CURL} {ALLOY_URL}/metrics | grep -E '^(loki_source_journal_|otelcol_exporter_)'",
         "ls -la /var/log/journal/*/",
     ])]
 
@@ -142,25 +137,39 @@
         wait_for_http(machine, f"{VL_URL}/health")
         wait_for_http(machine, f"{ALLOY_URL}/-/ready")
 
-        with subtest("system, template, and user journals reach VictoriaLogs"):
+        with subtest("system, structured, template, and user journals reach VL"):
             unit = f"user-{USER_UID}"
-            msg = '{"hello":"world"}\nsecond line'
+            malformed = '{"hello":"world"}\no11y-second-line'
+            pino_line = (
+                '{"level":50,"module":"bootstrap","module":"ws",'
+                '"service_name":"spoof","msg":"o11y-pino-boom"}'
+            )
+            json_line = json.dumps({
+                "level": "warning",
+                "msg": "o11y-json-ok",
+                "build_id": 42,
+                "service_name": "spoof",
+                "_PID": "999999",
+            })
+            logfmt_line = 'time=2026-12-08T00:00:00Z level=ERROR msg="o11y-logfmt-err"'
             journal_emit(machine, unit, [
                 {
-                    "MESSAGE": msg,
+                    "MESSAGE": malformed,
                     "PRIORITY": "4",
                     "PRIORITY_KEYWORD": "emerg",
-                    "O11Y_MARK": "sys",
+                    "O11Y_UNLISTED": "should-drop",
                 },
                 {
-                    "MESSAGE": "invalid priority",
+                    "MESSAGE": "o11y-invalid-prio",
                     "PRIORITY": "9",
-                    "O11Y_MARK": "invalid",
                 },
                 {"stdout": "<5>o11ylogsstdout"},
+                {"stdout": json_line},
+                {"stdout": '{"level":"","lvl":"alert","msg":"o11y-json-alert"}'},
+                {"stdout": pino_line},
+                {"stdout": logfmt_line},
                 {
-                    "MESSAGE": "fake coredump",
-                    "O11Y_MARK": "coredump",
+                    "MESSAGE": "o11y-fake-coredump",
                     "COREDUMP_EXE": "/o11y/crashed",
                     "COREDUMP_ENVIRON": "O11Y_TOKEN=secret\nHOME=/root",
                 },
@@ -232,24 +241,28 @@
                 journal_emit(
                     machine,
                     unit_name,
-                    [{"MESSAGE": f"user entry {tag}", "O11Y_MARK": tag}],
+                    [{"MESSAGE": f"o11y-user-entry-{tag}"}],
                     user=(USER, USER_UID),
                     scope=is_scope,
                 )
             machine.succeed(
-                f"journalctl --file {user_file} -o cat O11Y_MARK=user "
-                "| grep -Fx 'user entry user'",
+                f"journalctl --file {user_file} -o cat "
+                "| grep -Fx 'o11y-user-entry-user'",
                 timeout=CMD_TIMEOUT,
             )
 
-            (row,) = vl_wait_rows(machine, mark("sys"))
+            # Malformed multiline JSON stays verbatim; unlisted fields dropped.
+            (row,) = vl_wait_rows(machine, f'{{service_name="{unit}"}} _msg:"o11y-second-line"')
             assert row["_stream"] == stream(unit), row
             assert row["_SYSTEMD_UNIT"] == f"{unit}.service", row
-            assert row["_msg"] == msg and "hello" not in row, row
+            assert row["_msg"] == malformed and "hello" not in row, row
             assert row["level"] == "warning", row
-            assert row["PRIORITY_KEYWORD"] == "emerg", row
+            assert "PRIORITY_KEYWORD" not in row, row
+            assert "O11Y_UNLISTED" not in row, row
+            assert "job" not in row, row
+            assert "scope.name" not in row and "severity_number" not in row, row
             out = machine.succeed(
-                "journalctl -o json --output-fields=MESSAGE O11Y_MARK=sys",
+                "journalctl -o json --output-fields=MESSAGE O11Y_UNLISTED=should-drop",
                 timeout=CMD_TIMEOUT,
             )
             received = int(json.loads(out)["__REALTIME_TIMESTAMP"])
@@ -257,7 +270,8 @@
             assert dt.datetime.fromisoformat(row["_time"]) == (
                 epoch + dt.timedelta(microseconds=received)
             ), row
-            (row,) = vl_wait_rows(machine, mark("invalid"))
+
+            (row,) = vl_wait_rows(machine, '_msg:="o11y-invalid-prio"')
             assert row["PRIORITY"] == "9" and "level" not in row, row
 
             (row,) = vl_wait_rows(machine, '_msg:="o11ylogsstdout"')
@@ -265,12 +279,37 @@
             assert row["_TRANSPORT"] == "stdout", row
             assert row["level"] == "notice", row
 
-            # The push URL's `ignore_fields` drops the crashed process's env.
-            (row,) = vl_wait_rows(machine, mark("coredump"))
+            # JSON parsing: msg -> _msg, level normalized, fields unpacked,
+            # journald/stream provenance preserved via "insert" merge.
+            (row,) = vl_wait_rows(machine, '_msg:="o11y-json-ok"')
+            assert row["_stream"] == stream(unit), row
+            assert row["level"] == "warning", row
+            assert row["build_id"] == "42", row
+            assert row["_PID"] != "999999", row
+
+            # Empty `level` skips to `lvl`, and canonical syslog `alert` passes through.
+            (row,) = vl_wait_rows(machine, '_msg:="o11y-json-alert"')
+            assert row["_stream"] == stream(unit), row
+            assert row["level"] == "alert", row
+
+            # Pino numeric level + duplicate child-logger module key.
+            (row,) = vl_wait_rows(machine, '_msg:="o11y-pino-boom"')
+            assert row["_stream"] == stream(unit), row
+            assert row["level"] == "error", row
+            assert row["module"] == "ws", row
+
+            # Logfmt level extraction (stdout PRIORITY=6 overridden to error).
+            (row,) = vl_wait_rows(machine, f'{{service_name="{unit}"}} _msg:"o11y-logfmt-err"')
+            assert row["_stream"] == stream(unit), row
+            assert row["level"] == "error", row
+            assert row["_msg"] == logfmt_line, row
+
+            # Allowlist keeps COREDUMP_EXE and drops COREDUMP_ENVIRON at Alloy.
+            (row,) = vl_wait_rows(machine, '_msg:="o11y-fake-coredump"')
             assert row["COREDUMP_EXE"] == "/o11y/crashed", row
             assert "COREDUMP_ENVIRON" not in row, row
 
-            (row,) = vl_wait_rows(machine, mark("tmpl-bar"))
+            (row,) = vl_wait_rows(machine, '_msg:="o11ylogstmpl bar"')
             assert row["_stream"] == stream("o11y-tmpl@"), row
             assert row["_SYSTEMD_UNIT"] == "o11y-tmpl@bar.service", row
 
@@ -279,11 +318,10 @@
             assert {row["_stream"] for row in pid1} == {stream("systemd")}, pid1
 
             for unit_name, is_scope, tag, want_service in user_cases:
-                (row,) = vl_wait_rows(machine, mark(tag))
+                (row,) = vl_wait_rows(machine, f'_msg:="o11y-user-entry-{tag}"')
                 assert row["_stream"] == stream(want_service), (tag, row)
                 suffix = ".scope" if is_scope else ".service"
                 assert row["_SYSTEMD_USER_UNIT"] == f"{unit_name}{suffix}", row
-                assert row["_msg"] == f"user entry {tag}", row
 
             user_mgr_query = 'USER_UNIT:="o11y-emit-user.service"'
             user_mgr = wait_for_value(
@@ -293,46 +331,28 @@
                 stream("user/systemd")
             }, user_mgr
 
-        with subtest("journal and serialized-line bounds keep logs flowing"):
+        with subtest("journal read bounds truncate huge fields and drop huge entries"):
             journal_emit(machine, "o11y-emit-edge", [
                 {
-                    "MESSAGE": "large custom field",
-                    "O11Y_MARK": "truncate",
-                    "O11Y_BIG": {"repeat": "x", "count": MAX_FIELD + 4096},
+                    "MESSAGE": {"repeat": "x", "count": MAX_FIELD + 4096},
                 },
                 {
-                    # A near-limit message still goes through intact.
-                    "MESSAGE": {"repeat": "y", "count": MAX_FIELD},
-                    "O11Y_MARK": "large-msg",
-                },
-                {
-                    "O11Y_MARK": "wide",
+                    "MESSAGE": "o11y-wide-drop",
                     **{f"O11Y_W{i}": {"repeat": "w", "count": MAX_FIELD}
                        for i in range(5)},
                 },
-                {
-                    # Small as journal data, >1 MiB after JSON escaping.
-                    "O11Y_MARK": "escaped",
-                    "O11Y_ESC": {"repeat": "\u0001", "count": 200_000},
-                },
-                {"MESSAGE": "after oversized entries", "O11Y_MARK": "before"},
+                {"MESSAGE": "o11y-after-oversized"},
             ])
-            vl_wait_rows(machine, mark("before"))
-            rows = vl_query(
-                machine, "O11Y_MARK:in(truncate,large-msg,wide,escaped)"
+            vl_wait_rows(machine, '_msg:="o11y-after-oversized"')
+            (cut,) = vl_query(
+                machine, '{service_name="o11y-emit-edge"} _msg:~"^xxxxxxxx"'
             )
-            marks = sorted(row["O11Y_MARK"] for row in rows)
-            assert marks == ["large-msg", "truncate"], marks
-            large, cut = sorted(rows, key=lambda row: row["O11Y_MARK"])
-            truncated = cut["O11Y_BIG"]
-            assert truncated == "x" * MAX_FIELD, len(truncated)
-            message = large["_msg"]
-            assert message == "y" * MAX_FIELD, len(message)
+            assert cut["_msg"] == "x" * MAX_FIELD, len(cut["_msg"])
+            assert vl_query(machine, '_msg:="o11y-wide-drop"') == []
 
             scrape = metrics_scrape(machine, ALLOY_URL)
             assert metric_sum(scrape, TRUNCATED) == 1
             assert metric_sum(scrape, SKIPPED, 'error="entry_too_large"') == 1
-            assert metric_sum(scrape, DROPPED, 'reason="too_long"') == 1
 
         with subtest("logs-only Alloy drops capabilities and stops before VL"):
             machine.succeed(
@@ -349,21 +369,28 @@
             for kind in ("Requires", "BindsTo", "PartOf"):
                 assert "victorialogs.service" not in deps[kind].split(), deps
             wait_for_vm_labels(
-                machine, 'loki_write_sent_entries_total{job="alloy"} > 0'
+                machine,
+                'otelcol_exporter_sent_log_records_total{job="alloy"} > 0',
             )
 
         with subtest("clean restart resumes from the journal cursor"):
             machine.succeed("systemctl stop alloy", timeout=CMD_TIMEOUT)
             journal_emit(machine, "o11y-emit-stopped", [
-                {"MESSAGE": "logged while stopped", "O11Y_MARK": "down"},
+                {"MESSAGE": "o11y-logged-while-stopped"},
             ])
             machine.succeed(
                 "systemctl start --no-block alloy", timeout=CMD_TIMEOUT
             )
-            vl_wait_rows(machine, mark("down"))
-            rows = vl_query(machine, "O11Y_MARK:in(before,down)")
-            marks = sorted(row["O11Y_MARK"] for row in rows)
-            assert marks == ["before", "down"], marks
+            vl_wait_rows(machine, '_msg:="o11y-logged-while-stopped"')
+            rows = vl_query(
+                machine,
+                '_msg:in("o11y-after-oversized","o11y-logged-while-stopped")',
+            )
+            msgs = sorted(row["_msg"] for row in rows)
+            assert msgs == [
+                "o11y-after-oversized",
+                "o11y-logged-while-stopped",
+            ], msgs
     except Exception:
         dump_evidence(EVIDENCE)
         raise

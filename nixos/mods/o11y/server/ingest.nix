@@ -1,9 +1,9 @@
 # o11y server: write-only HTTPS ingest endpoints for remote collectors.
 #
 #   remote collector --HTTPS + basic auth--> nginx (existing vhost)
-#     POST /o11y/metrics/api/v1/write                 (vmagent -> VM)
-#     POST /o11y/profiles/push.v1.PusherService/Push  (Alloy -> Pyroscope)
-#     POST /o11y/logs/insert/loki/api/v1/push         (Alloy -> VictoriaLogs)
+#     POST /o11y/metrics/api/v1/write                     (vmagent -> VM)
+#     POST /o11y/profiles/push.v1.PusherService/Push      (Alloy -> Pyroscope)
+#     POST /o11y/logs/insert/opentelemetry/v1/logs        (Alloy -> VL)
 #     /o11y/* -> 404
 #
 # Each remote host gets an htpasswd user (`username = hostname`). Nginx pins
@@ -96,28 +96,26 @@ let
   # Per-push bounds (only authenticated clients reach body buffering/decoding):
   # - Wire size capped by `logsMaxBody` (buffered in memory for Content-Length
   #   pushes; chunked uploads may spill to a temp file).
-  # - Decoded size capped by VL's `-loki.maxRequestSize` (./logs.nix).
+  # - Decoded size capped by VL's `-opentelemetry.maxRequestSize` (./logs.nix).
   # - No `limit_conn`: nginx counts connections before auth, so unauthenticated
   #   clients could starve collectors while nginx drains rejected bodies.
   #
   # see: ../collector/lib.nix `logsPush`
-  # see: <VictoriaLogs>/app/vlinsert/loki/loki.go `getCommonParams`
+  # see: <VictoriaLogs>/app/vlinsert/opentelemetry/opentelemetry.go
   # see: <VictoriaLogs>/app/vlinsert/insertutil/common_params.go
   # see: <VictoriaLogs>/lib/logstorage/tenant_id.go
   # see: <nginx>/src/http/modules/ngx_http_proxy_module.c `create_request`
-  # see: <alloy>/internal/component/common/loki/client/shards.go `send`
 
-  # 1 unless "<Content-Type>:<Content-Encoding>" matches Alloy (nginx maps are
-  # case-insensitive).
+  # 1 unless "<Content-Type>:<Content-Encoding>" matches Alloy OTLP HTTP
+  # (nginx maps are case-insensitive).
   badLogsFormatVar = "$phlip9_o11y_ingest_bad_logs_format";
   logsFormat = {
     contentType = "application/x-protobuf";
-    contentEncoding = "snappy";
+    contentEncoding = "zstd";
   };
 
-  # Worst-case Alloy push: 1 MiB batch_size (lines > 1 MiB dropped in
-  # ../collector/logs.nix) + labels + protobuf framing + snappy (+17%) <= ~1.3
-  # MiB. Observed pushes are 1-250 KiB.
+  # Alloy caps post-transform OTLP batches at 1 MiB (../collector/logs.nix);
+  # 2 MiB leaves margin for incompressible bursts before zstd shrinks them.
   logsMaxBody = "2m";
 
   logsUpstream =
