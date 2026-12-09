@@ -115,11 +115,33 @@ in
     # Log to journald
     logError = "syslog:server=unix:/dev/log,nohostname,tag=nginx_error warn";
     commonHttpConfig = ''
-      log_format main '$status $request - '
-                      'ip=$remote_addr from="$http_user_agent" '
-                      'rx=$request_length tx=$body_bytes_sent '
-                      't=$request_time ms '
-                      'ref="$http_referer"';
+      map $http_referer $referer_no_args {
+        "~^([^?]+)" $1;
+        default     "";
+      }
+
+      # OTel HTTP Semantic Conventions JSON access log. Query strings are
+      # excluded ($uri, $referer_no_args) to avoid leaking OAuth/callback
+      # params. Keep logError as syslog text for warn/err/crit priorities.
+      log_format main escape=json '{'
+        '"msg":"$status $request_method $server_name$uri ($request_time s)",'
+        '"http.request.method":"$request_method",'
+        '"http.response.status_code":"$status",'
+        '"url.path":"$uri",'
+        '"url.scheme":"$scheme",'
+        '"server.address":"$server_name",'
+        '"http.request.header.host":"$host",'
+        '"network.protocol.version":"$server_protocol",'
+        '"client.address":"$remote_addr",'
+        '"user_agent.original":"$http_user_agent",'
+        '"http.request.header.referer":"$referer_no_args",'
+        '"http.request.size":$request_length,'
+        '"http.response.body.size":$body_bytes_sent,'
+        '"http.server.request.duration":$request_time,'
+        '"nginx.upstream.address":"$upstream_addr",'
+        '"nginx.upstream.status_code":"$upstream_status",'
+        '"nginx.upstream.response_time":"$upstream_response_time"'
+      '}';
     '';
     appendHttpConfig = ''
       access_log syslog:server=unix:/dev/log,nohostname,tag=nginx,severity=info main;
