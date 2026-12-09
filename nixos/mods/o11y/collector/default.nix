@@ -247,6 +247,7 @@ in
         "systemd"
         "processes"
       ];
+      extraFlags = [ "--log.format=json" ];
     };
 
     # --- prometheus-nginx-exporter --- #
@@ -255,6 +256,7 @@ in
       enable = true;
       listenAddress = "127.0.0.1";
       port = 9113;
+      extraFlags = [ "--log.format=json" ];
     };
     # Expose stub_status for nginx-exporter (bound to loopback below).
     services.nginx.statusPage = lib.mkIf config.services.nginx.enable true;
@@ -271,7 +273,10 @@ in
           # PG 17 moved checkpoints out of pg_stat_bgwriter; required by the
           # "Buffers" panel in Grafana.
           # see: nixos/sauna/grafana/postgres-overview.json
-          extraFlags = [ "--collector.stat_checkpointer" ];
+          extraFlags = [
+            "--collector.stat_checkpointer"
+            "--log.format=json"
+          ];
         };
 
     # --- rbitcoin --- #

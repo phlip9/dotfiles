@@ -47,7 +47,13 @@ let
       {
         nativeBuildInputs = [ cfgAlloy.package ];
         configFile = pkgs.writeText "config.alloy.unformatted" (
-          lib.concatStrings (lib.attrValues cfgA.pipelines)
+          ''
+            logging {
+              format = "json"
+            }
+
+          ''
+          + lib.concatStrings (lib.attrValues cfgA.pipelines)
         );
       }
       ''

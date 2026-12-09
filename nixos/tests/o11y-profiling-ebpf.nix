@@ -896,7 +896,7 @@ in
             "systemctl show alloy pyroscope -p Id -p CPUUsageNSec "
             "-p MemoryCurrent -p MemoryPeak; "
             "journalctl -o cat -u alloy "
-            "| grep -ciE 'level=(warn|error)' || true",
+            "| grep -ciE '\"level\":\"(warn|error)\"' || true",
             timeout=CMD_TIMEOUT,
         ))
     except Exception:

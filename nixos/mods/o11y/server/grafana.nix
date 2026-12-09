@@ -374,6 +374,7 @@ in
         feature_toggles.prometheusTypeMigration = false;
 
         log.filters = lib.concatStringsSep " " cfg.grafana.logFilters;
+        "log.console".format = "json";
       };
 
       provision.datasources = {

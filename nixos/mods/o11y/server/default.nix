@@ -92,6 +92,7 @@ in
       listenAddress = "127.0.0.1";
       port = 9115;
       configFile = blackboxConfig;
+      extraFlags = [ "--log.format=json" ];
     };
 
     services.phlip9-o11y.collector.scrapeConfigs = {

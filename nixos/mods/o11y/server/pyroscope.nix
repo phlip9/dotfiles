@@ -127,6 +127,7 @@ in
 
         # Silence chatty per-query + compaction poll info logs.
         server.log_level = "warn";
+        server.log_format = "json";
 
         # Prevent monolith from pushing self-profiles to itself.
         self_profiling.disable_push = true;
