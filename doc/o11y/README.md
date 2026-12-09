@@ -58,8 +58,8 @@ nginx (443, TLS/ACME)
     |    POST /o11y/metrics/api/v1/write
     |      -> victoriametrics /api/v1/write?extra_label=instance=<user>
     |    POST /o11y/profiles/push.v1.PusherService/Push -> pyroscope
-    |    POST /o11y/logs/insert/loki/api/v1/push
-    |      -> victorialogs /insert/loki/api/v1/push?<pinned query>
+    |    POST /o11y/logs/insert/opentelemetry/v1/logs
+    |      -> victorialogs /insert/opentelemetry/v1/logs?<pinned query>
     v
 grafana (127.0.0.1:3000)
     | MetricsQL           | profile queries   | LogsQL
@@ -69,7 +69,7 @@ grafana (127.0.0.1:3000)
     v                     v                   v
 victoriametrics       pyroscope           victorialogs
 (127.0.0.1:8428)      (127.0.0.1:4040)    (127.0.0.1:9428)
-    ^ <-- vmalert rules,  ^ push, see         ^ Loki push, see Logs
+    ^ <-- vmalert rules,  ^ push, see         ^ OTLP/HTTP push, see Logs
     |     see Alerting    |   Profiling       |
     |                     +------ alloy ------+
     |                       (127.0.0.1:12345, eBPF profiler + journal)
@@ -191,7 +191,7 @@ Config:
 
 ### VictoriaLogs (log storage)
 
-Single-node log database. Ingests Loki push, queried w/ LogsQL. No auth;
+Single-node log database. Ingests OTLP/HTTP logs, queried w/ LogsQL. No auth;
 same loopback trust model as VictoriaMetrics + Pyroscope.
 
 NixOS module: `services.victorialogs`, config in `server/logs.nix`
@@ -236,16 +236,17 @@ to it. To add a host, see [Add a collector host](RUNBOOKS.md#add-a-collector-hos
 
 - `POST /o11y/metrics/api/v1/write` -> VictoriaMetrics
   `/api/v1/write?extra_label=instance=<username>`
-- `POST /o11y/logs/insert/loki/api/v1/push` -> VictoriaLogs (if
+- `POST /o11y/logs/insert/opentelemetry/v1/logs` -> VictoriaLogs (if
   `server.logs.enable`), w/ a pinned query string (`logsPush` in
   `collector/lib.nix`, also used by sauna's own Alloy):
-  `/insert/loki/api/v1/push?_stream_fields=host_name,service_name`
-  `&extra_fields=host_name=<username>&_msg_field=MESSAGE`
-  `&ignore_fields=job,COREDUMP_ENVIRON`
+  `/insert/opentelemetry/v1/logs?_stream_fields=host_name,service_name`
+  `&extra_fields=host_name=<username>&decolorize_fields=_msg`
+  `&ignore_fields=COREDUMP_ENVIRON,severity_number,severity_text,scope.name,scope.version`
   - Client query args + headers are dropped; tenant pinned to 0:0.
   - Format gate: `Content-Type: application/x-protobuf` + `Content-Encoding:
-    snappy` (Alloy's wire format), else 415 before auth.
-  - Body <= 2 MiB on the wire, <= 4 MiB decoded (`-loki.maxRequestSize`).
+    zstd` (Alloy's OTLP wire format), else 415 before auth.
+  - Body <= 2 MiB on the wire, <= 4 MiB decoded
+    (`-opentelemetry.maxRequestSize`).
 - `POST /o11y/profiles/push.v1.PusherService/Push` -> Pyroscope (if
   `server.profiling.enable`)
 - Usernames must match `^[A-Za-z0-9_-]+$` (403 otherwise): they are
@@ -450,8 +451,9 @@ $ nix shell -f ~/dev/dotfiles pkgs.go -c \
 
 ## Logs
 
-Alloy (`loki.source.journal`, 127.0.0.1:12345) collects local journald logs
-and pushes as JSON lines to VictoriaLogs on sauna.
+Alloy (`loki.source.journal`, 127.0.0.1:12345) collects local journald logs,
+parses JSON messages and normalizes `level` via `otelcol.processor.transform`,
+and pushes OTLP/HTTP (`protobuf` + `zstd`) to VictoriaLogs on sauna.
 
 Grafana: datasource `victorialogs`
 
@@ -461,18 +463,23 @@ Config:
 
 - One row per journal entry:
   - Stream: `{host_name, service_name}`. `host_name` comes from the push URL
-    (sauna: its hostname; remote: the ingest username), never from the entry
-    (`_HOSTNAME` is a plain field). `service_name` = unit from
-    `_SYSTEMD_CGROUP`, same rules as profiles, `kernel` for the kernel ring
-    buffer, and the logs-only fallback `journal/unspecified` (sender exited
-    before journald read its cgroup, ex: `logger`).
-  - `_msg` = `MESSAGE`, `_time` = journal receive time, `level` = `PRIORITY`
-    0-7 as `emerg alert crit error warning notice info debug` (absent w/o
-    `PRIORITY`).
-  - Every other journal field under its raw name (`_SYSTEMD_UNIT`, `_PID`,
-    `_CMDLINE`, `_BOOT_ID`, ...), except `COREDUMP_ENVIRON` (see
-    [Redaction](#redaction-and-access)). Repeated fields collapse to one
-    value; empty values are dropped.
+    or headers (sauna: its hostname; remote: the ingest username), never from
+    the entry. `service_name` = unit from `_SYSTEMD_CGROUP`, same rules as
+    profiles, `kernel` for the kernel ring buffer, and the logs-only fallback
+    `journal/unspecified` (sender exited before journald read its cgroup, ex:
+    `logger`).
+  - `_msg`: promoted `msg`/`message`/`MESSAGE` for JSON lines, else raw
+    journal `MESSAGE` (ANSI decolorized). `_time` = journal receive time.
+  - `level`: normalized syslog+trace vocabulary (`emerg alert crit error
+    warning notice info debug trace`) parsed from JSON (`level`/`lvl`/
+    `severity`, incl. Pino 10..60) or logfmt (`level=`/`lvl=`), falling back
+    to journald `PRIORITY` 0-7 (absent w/o either).
+  - Allowlisted journald metadata fields (`_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT`,
+    `UNIT`, `USER_UNIT`, `SYSLOG_IDENTIFIER`, `_PID`, `_TRANSPORT`, `_BOOT_ID`,
+    `PRIORITY`, `ERRNO`, `EXIT_CODE`, `EXIT_STATUS`, `COREDUMP_*`) plus
+    unprefixed parsed JSON fields (journald/`service_name`/`level` win on
+    collision via `"insert"` merge). Repeated fields collapse to one value;
+    empty values are dropped.
 - Naming: OpenTelemetry resource names in underscore spelling, `host_name` +
   `service_name`, on logs and profiles. Metrics keep `instance`. All three
   host labels default to the hostname (`collector.remote.username`,
@@ -492,18 +499,22 @@ servers, 512M on desktops).
 Alloy maintains a read cursor in
 `/var/lib/alloy/data-alloy/loki.source.journal.host/positions.yml`.
 
-- When server down, 5xx, 429, network errors: Alloy retries forever (30s max
-  backoff). A full 10 MiB queue pauses the reader. No loss while the journal
-  still retains the backlog.
+- When server down, 429/502/503/504, or network errors: Alloy retries forever
+  (30s max backoff). A full 10 MiB byte-budgeted blocking queue pauses the
+  reader. Exporter batches cap at 1 MiB (staying under nginx's 2 MiB wire cap
+  and VL's 4 MiB decoded cap). No loss while the journal still retains the
+  backlog.
 - Alloy (re)start: resumes after its saved cursor, but never reads entries
   older than `collector.logs.maxAge` (12h).
 - Accepted gaps (entries stay in the host journal while retained):
   - The cursor advances when an entry is read, not when it's delivered.
     Entries read but undelivered when Alloy stops are lost: a clean stop
-    drains for 15s, which expires against an unreachable or slow server.
-  - Other 4xx (401, 400, 413) drop the batch (`LogsDropped`).
+    drains briefly, which expires against an unreachable or slow server.
+  - Non-retryable HTTP errors (4xx, 500) drop the batch (`LogsDropped`).
+  - Missing/empty `MESSAGE` entries are skipped in raw journal mode
+    (`loki_source_journal_target_parsing_errors_total{error="no_message"}`).
   - Size limits: fields > 256 KiB are truncated; entries > 1 MiB of fields
-    after that, or JSON lines > 1 MiB, are skipped (counted, not alerted:
+    after that are skipped (counted, not alerted:
     [Logs: check ingestion](RUNBOOKS.md#logs-check-ingestion)).
   - libsystemd decompresses a compressed field whole: a huge local entry can
     OOM-restart Alloy; it repeats until a cursor past the entry was saved.
@@ -516,18 +527,14 @@ Alloy maintains a read cursor in
 
 ### Redaction and access
 
-- Dropped at ingest: `COREDUMP_ENVIRON` (crashed process's full environment;
-  agents carry tokens in env). Exact-name field exclusion in VictoriaLogs
-  (`ignore_fields`), for rows ingested since the deploy that added it
-  (2026-12); earlier rows keep the field until they expire (90d). Case
-  variants, nested keys, and copies of the value in other fields are not
-  covered; journald field names are flat + uppercase, so Alloy's journal
-  lines never produce those.
-- Not redacted, by design: full command lines when present (`_CMDLINE`, sudo
-  `COMMAND=`), nginx access log query strings (incl. single-use OAuth `code`
-  + `state` on `/oauth2/callback`), file paths in `_CMDLINE`. A scan of all
-  75k rows on 2026-12-02 found no credential values; CLI secret flags are
-  file paths.
+- Dropped at source + ingest: `COREDUMP_ENVIRON` and all non-allowlisted
+  journald fields (`_CMDLINE`, `_CAP_EFFECTIVE`, `_AUDIT_*`, ...) are dropped
+  in Alloy's `loki.relabel` before serialization, with `COREDUMP_ENVIRON` also
+  in VictoriaLogs `ignore_fields` as defense in depth. Historical pre-OTLP
+  rows keep older fields until they expire (90d).
+- nginx access logs emit OTel Semantic Conventions JSON using `$uri` (no
+  query strings) and strip query params from `$http_referer`, keeping OAuth
+  `code`/`state` out of logs.
 - Readers: raw VictoriaLogs on sauna has no auth, so any local process on
   sauna (agents, services w/o network sandboxing) can read every host's logs.
   Grafana users w/ query access (Viewer+) read via the query listener. Wider

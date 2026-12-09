@@ -324,7 +324,7 @@ LogsQL panels on VictoriaLogs (data shape: [Logs](#logs)). Reference:
 `nixos/sauna/grafana/logs.json`; per-unit rows: `nginx.json` "Logs",
 overview "Logs" row. Builders in `dash.py` (`Dashboard.logs`, `stat` /
 `timeseries` w/ `logs=...`, `logs_field_var`, `custom_var`, `text_var`,
-`logs_stream`, `logs_units`, `logs_link`, `LEVEL_ERRORS`, `LOG_FIELDS`).
+`logs_stream`, `logs_units`, `logs_link`, `LEVEL_ERRORS`, `LOG_DELETE`).
 
 - Query: fixed datasource, no DS var: `{"kind": "DataQuery", "group":
   "victoriametrics-logs-datasource", "version": "v0", "datasource":
@@ -340,10 +340,11 @@ overview "Logs" row. Builders in `dash.py` (`Dashboard.logs`, `stat` /
 - Top-N series: `f:in(<same filters> | top 10 by (f) | fields f)` before
   `| stats by (f)` (subquery gets the panel range; a second scan). Skip
   it where few values match (overview error-level chart).
-- Lines: `d.logs(...)`, expr ends `| fields ` + `LOG_FIELDS` (keeps
-  `_stream` + `_stream_id` for "Show context", drops `_CMDLINE` & co).
-  `displayedFields: ["service_name", "___LOG_LINE_BODY___"]` prints the
-  unit before each line; `level` colors it.
+- Lines: `d.logs(...)`, expr ends `| delete ` + `LOG_DELETE` (keeps
+  `_stream` + `_stream_id` for "Show context" and exposes unpacked structured
+  fields while hiding `COREDUMP_ENVIRON`, `_BOOT_ID`, `PRIORITY`, `_TRANSPORT`,
+  and historical pre-OTLP `_CMDLINE` & co). `displayedFields: ["service_name",
+  "___LOG_LINE_BODY___"]` prints the unit before each line; `level` colors it.
 - One unit's logs: `logs_units("nginx.service")` = its stream + PID 1's
   lines about it (start/stop/exit status, stream `service_name="systemd"`,
   field `UNIT`). Keep stream filters top-level, never under `OR`: only
@@ -360,16 +361,19 @@ overview "Logs" row. Builders in `dash.py` (`Dashboard.logs`, `stat` /
   `/d/logs?${__url_time_range}&${instance:queryparam}&var-service_name=..`
   (values URL-encoded, ex: `nix-daemon%40`).
 - Pipeline counters that only exist after their first event (Alloy
-  `loki_process_dropped_lines_total`,
+  `otelcol_exporter_send_failed_log_records_total`,
+  `otelcol_exporter_enqueue_failed_log_records_total`,
   `loki_source_journal_target_parsing_errors_total`): `or vector(0)` in
   stats; else EMPTY in `grafana-queries` (legit).
-- VictoriaLogs `vl_http_errors_total` has no series for Loki pushes or
+- VictoriaLogs `vl_http_errors_total` has no series for OTLP pushes or
   `/select/logsql/*` reads (only other ingest + internal paths): no
   failure signal for our traffic. Push failures: Alloy
-  `loki_write_request_duration_seconds_count` by `status_code`.
-- JSON lines (nixbot, grafana) keep their escapes in `_msg`: a phrase w/
-  a quote (`"HTTP/1.1\" 200"`) never matches `\"`. Use words or a scoped
-  `~"re"`.
+  `http_client_request_duration_seconds_count` by `http_response_status_code`
+  and `error_type`.
+- Structured JSON services (nginx, nixbot, paseo, github-agent-authd, VM
+  suite) are parsed by Alloy: `msg`/`message`/`MESSAGE` becomes `_msg` and
+  all other keys become unprefixed top-level fields. Historical pre-OTLP JSON
+  lines keep raw escapes in `_msg`.
 - `grafana-queries` mimics the plugin's variable expansion (`in($var)`,
   `OR`). It skips panels w/ a regex-context var (`:~"$var"` -> `(a|b)`)
   or All w/o allValue (live options).
@@ -443,21 +447,24 @@ Continuous profiling: Alloy eBPF on every host samples all its processes
 ## Logs
 
 Journal logs (system + user journals) of every collector host: Alloy
-`loki.source.journal` -> Loki push (sauna: loopback; others: HTTPS ingest)
--> VictoriaLogs on sauna (127.0.0.1:9428, 90d). Dashboard panels: see
-[Logs panels](#logs-panels).
+`loki.source.journal` -> `otelcol.processor.transform` (JSON parse + `level`
+normalization) -> OTLP/HTTP push (`protobuf` + `zstd`; sauna: loopback;
+others: HTTPS ingest) -> VictoriaLogs on sauna (127.0.0.1:9428, 90d).
+Dashboard panels: see [Logs panels](#logs-panels).
 
 - Datasource: `{"type": "victoriametrics-logs-datasource", "uid":
   "victorialogs"}` (also the mcp `datasourceUid`). LogsQL, not LogQL.
 - One row per journal entry: `_time` = journal receive time (UTC), `_msg`
-  = MESSAGE, `level` = PRIORITY 0-7 as `emerg alert crit error warning
-  notice info debug` (sender-supplied, absent w/o PRIORITY), `host_name`
-  (pinned from the ingest login; not `_HOSTNAME`), `service_name`
-  (profiles' values + `kernel`, `journal/unspecified`), and every other
-  journal field by name (`_SYSTEMD_UNIT`, `_SYSTEMD_USER_UNIT`, `_PID`,
-  `_BOOT_ID`, `_TRANSPORT`, ...; `COREDUMP_ENVIRON` is dropped at ingest
-  since 2026-12, older rows keep it until expiry). Values come back as
-  strings.
+  = promoted `msg`/`message`/`MESSAGE` for JSON lines else raw `MESSAGE`,
+  `level` = normalized `emerg alert crit error warning notice info debug
+  trace` (from JSON/logfmt level, else journald PRIORITY 0-7), `host_name`
+  (pinned from the ingest login), `service_name` (profiles' values + `kernel`,
+  `journal/unspecified`), 16 allowlisted journald fields (`_SYSTEMD_UNIT`,
+  `_SYSTEMD_USER_UNIT`, `UNIT`, `USER_UNIT`, `SYSLOG_IDENTIFIER`, `_PID`,
+  `_BOOT_ID`, `_TRANSPORT`, `PRIORITY`, `ERRNO`, `EXIT_*`, `COREDUMP_*`), and
+  unprefixed parsed JSON fields. `COREDUMP_ENVIRON` and other journald
+  internals are dropped at source (older pre-OTLP rows keep them until 90d
+  expiry). Values come back as strings.
 - Streams = `{host_name, service_name}`; `{...}` matches only these
   (`{_SYSTEMD_UNIT="x"}` is silently empty: use `_SYSTEMD_UNIT:="x"`).
 - `=`, `!=`, `=~`, `!~` are only valid inside `{...}` (regex anchored);
@@ -466,16 +473,15 @@ Journal logs (system + user journals) of every collector host: Alloy
 - Joins: `host_name` = metrics `instance`; `host_name` + `service_name`
   = profiles' labels.
 - Health (VictoriaMetrics): job `alloy` `loki_source_journal_*`,
-  `loki_write_*`, `loki_process_dropped_lines_total`; job `victorialogs`
-  `vl_*`. Field values > 256 KiB are cut to 256 KiB
-  (`loki_source_journal_target_truncated_entries_total`). Not shipped
-  (still in the host's journal): entries w/ > 1 MiB of `NAME=value`
-  fields after that cut
-  (`loki_source_journal_target_parsing_errors_total{error=
-  "entry_too_large"}`), JSON lines > 1 MiB, incl. truncated entries
-  (`loki_process_dropped_lines_total{reason="too_long"}`), backlog > 12h
-  at Alloy (re)start. Neither oversize counter is part of `LogsDropped`.
-  Crash -> duplicates since the last saved cursor (~10s).
+  `otelcol_exporter_*`, `http_client_request_*`; job `victorialogs` `vl_*`.
+  Field values > 256 KiB are cut to 256 KiB
+  (`loki_source_journal_target_truncated_entries_total`). Not shipped (still
+  in the host's journal): entries w/ > 1 MiB of `NAME=value` fields after
+  that cut (`loki_source_journal_target_parsing_errors_total{error=
+  "entry_too_large"}`), metadata-only entries w/ missing/empty `MESSAGE`
+  (`error="no_message"`), backlog > 12h at Alloy (re)start. None of those
+  counters are part of `LogsDropped`. Crash -> duplicates since the last
+  saved cursor (~10s).
 - Cost: no default time range (all 90d). Pass both HTTP `start` + `end`
   (they intersect any `_time:` filter), then a stream filter, words, regex
   last, `| fields` early. HTTP `limit` w/ auto time ordering (see Order)

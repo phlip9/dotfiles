@@ -115,11 +115,11 @@ sops-nix on `<host>` (see doc/SECRETS.md).
    $ curl -s http://127.0.0.1:12345/metrics \
        | grep -E '^pyroscope_write_(sent|dropped)_profiles_total'
    $ curl -s http://127.0.0.1:12345/metrics \
-       | grep -E '^loki_write_(sent|dropped)_entries_total'
+       | grep -E '^otelcol_exporter_(sent|send_failed|enqueue_failed)_log_records_total'
    ```
 
    Expect `requests_total` w/ `status_code="2XX"` and `sent` counters growing,
-   and the dropped counters at 0 (or absent).
+   and the failed/dropped counters at 0 (or absent).
 
 8. Check in Grafana: pick `<host>` in the `instance` variable of "Node Exporter
    Full" and "Profiling". Explore > `VictoriaLogs`: `{host_name="<host>"}`.
@@ -154,19 +154,30 @@ On sauna. Expected hosts: `sauna`, `phlipdesk`.
        | jq -c '.data.result[] | [.metric.job, .metric.instance, .value[1]]'
    ```
 
-3. Drop + retry counters over the last day, per host:
+3. Drop + truncation counters over the last day, per host:
 
    ```bash
    $ curl -sS http://127.0.0.1:8428/api/v1/query --data-urlencode 'query=
        sum by (instance, __name__, reason, error) (increase({__name__=~
-       "loki_.*(dropped|retries|errors|truncated).*_total|vl_rows_dropped_total"
+       "otelcol_exporter_(send|enqueue)_failed_log_records_total|loki_source_journal_target_(parsing_errors|truncated_entries)_total|vl_rows_dropped_total"
        }[1d]) keep_metric_names)' \
        | jq -c '.data.result[] | [.metric[], .value[1]]'
    ```
 
-   Expect 0 everywhere except `loki_write_batch_retries_total` (server
-   restarts, host suspend). A missing series = never incremented, if step 2
-   shows the host up.
+   Expect 0 everywhere. A missing series = never incremented, if step 2 shows
+   the host up.
+
+4. Optional ingest endpoint probe (empty zstd-compressed OTLP protobuf, expect
+   HTTP 200):
+
+   ```bash
+   $ zstd -c /dev/null | curl -fsS -o /dev/null -w '%{http_code}\n' \
+       -u "<host>:<password>" \
+       -H 'Content-Type: application/x-protobuf' \
+       -H 'Content-Encoding: zstd' \
+       --data-binary @- \
+       https://sauna.phlip9.com/o11y/logs/insert/opentelemetry/v1/logs
+   ```
 
 ---
 
