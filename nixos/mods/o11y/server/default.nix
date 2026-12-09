@@ -78,6 +78,11 @@ in
       enable = true;
       listenAddress = "127.0.0.1:8428";
       retentionPeriod = cfg.retentionPeriod;
+      extraOptions = [
+        # Structured JSON logs (note: VM JSON logger exits on PANIC w/o Go stack
+        # trace).
+        "-loggerFormat=json"
+      ];
     };
 
     # --- prometheus-blackbox-exporter --- #

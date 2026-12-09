@@ -293,6 +293,7 @@ in
         # Base for `generatorURL` links (reachable via
         # `ssh -L 8880:127.0.0.1:8880 sauna`).
         "external.url" = "http://localhost:8880";
+        loggerFormat = "json";
       };
       # Other modules may append groups.
       rules.groups = alertRules.groups;

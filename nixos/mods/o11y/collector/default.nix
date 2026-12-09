@@ -156,6 +156,7 @@ in
         # Cap the in-memory queue at 100 blocks (100 * queues, vs default
         # 2 * CPUs). One sender suffices per host and absorbs <1s VM restarts.
         "-remoteWrite.queues=1"
+        "-loggerFormat=json"
       ];
     };
 

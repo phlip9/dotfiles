@@ -220,6 +220,8 @@ in
         # Single-node deployment; disable cluster RPC endpoints.
         "-internalinsert.disable"
         "-internalselect.disable"
+        # Structured JSON logs (also prevents multiline error splitting).
+        "-loggerFormat=json"
       ];
     };
 
