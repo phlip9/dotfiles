@@ -1,3 +1,8 @@
+# phlipdesk - SHA256:g0hsdx2AQ3m0kpIPy/TgK32G0BR13ebOMC7oIKlrj30
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJVAYmRoPORn07Camt2dinqL+WjmgGvdeROx+LJRtz1r
+
+# phlip9@phliptop-mbp.lan - SHA256:ixZpuXTCGKLriXnBU7HudwxcGHEVJGQAPn7ZnrcHCig
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB8fM2oK1Em18xUEDjPcE91zaMdURU9eGIdi/Qt+Blz7
+
+# yubikey phlip9-5ci-fips - SHA256:eY9Jgr7De+u1xoVdDPTz2y1Yhk9wbI8Xii+ZgmB/7q8
 sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIP/8j7BMuNsn+aXTjm3LP8mDR8q/GylbrkGVBn1PBrwhAAAABHNzaDo=

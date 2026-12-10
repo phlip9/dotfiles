@@ -193,8 +193,9 @@ sops-test-fixtures-set key:
             --value-stdin nixos/tests/fixtures/secrets.yaml  \
             {{ quote('["' + key + '"]') }}
 
+# Refresh phlip9's GitHub SSH auth keys with their titles and fingerprints.
 ssh-updatekeys:
-    curl https://github.com/phlip9.keys > nix/phlip9.keys
+    ./just/ssh-updatekeys.sh
 
 # --- grafana --- #
 
