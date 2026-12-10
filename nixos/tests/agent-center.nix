@@ -10,7 +10,8 @@
 # `auth_request` instead.
 #
 # Verifies the loopback owner match (incl. across firewall reloads), the
-# hardened unit's env, the auth redirect, and the Host/Origin rewrite.
+# hardened unit's env incl. alice's login env, the auth redirect, and the
+# Host/Origin rewrite.
 {
   name = "agent-center";
 
@@ -68,6 +69,12 @@
         ThreadingHTTPServer((host, int(port)), Handler).serve_forever()
       '';
 
+      # Stand-in for Home Manager's ~/.profile -> hm-session-vars.sh.
+      hmProfile = pkgs.writeText "profile" ''
+        export PATH="$HOME/.local/bin''${PATH:+:}$PATH"
+        export PGHOST="$XDG_RUNTIME_DIR"
+      '';
+
       htpasswd = pkgs.runCommand "agent-center-htpasswd" {
         nativeBuildInputs = [ pkgs.apacheHttpd ];
       } "htpasswd -nbB alice alice-password > $out";
@@ -76,8 +83,15 @@
       users.users.alice = {
         isNormalUser = true;
         uid = 1001;
+        packages = [ pkgs.hello ];
       };
-      systemd.tmpfiles.rules = [ "d /home/alice/paseo 0700 alice users -" ];
+      systemd.tmpfiles.rules = [
+        "d /home/alice/paseo 0700 alice users -"
+        "L+ /home/alice/.profile - - - - ${hmProfile}"
+      ];
+
+      # NixOS set-environment var, only loaded by login shells.
+      environment.variables.TEST_SYSTEM_VAR = "1";
 
       # Unused here (paseo isn't enabled) but read for the daemon URL.
       services.paseo.listenAddress = "::1";
@@ -176,6 +190,23 @@
             # IPv6 listen address -> bracketed host
             assert resp["paseo_daemon"] == "ws://[::1]:6767/ws", resp
             assert resp["paseo_web_url"] == "https://paseo.test", resp
+
+        with subtest("server runs in alice's login env"):
+            out = machine.succeed(
+                "pid=$(systemctl show agent-center -p MainPID --value) && "
+                "tr '\\0' '\\n' < /proc/$pid/environ",
+                timeout=CMD_TIMEOUT,
+            )
+            env = dict(
+                line.split("=", 1) for line in out.splitlines() if "=" in line
+            )
+            path = env.get("PATH", "").split(":")
+            assert "/etc/profiles/per-user/alice/bin" in path, env
+            assert "/home/alice/.local/bin" in path, env
+            assert env.get("TEST_SYSTEM_VAR") == "1", env
+            assert env.get("PGHOST") == "/run/user/1001", env
+            # The unit's own env survives the login shell.
+            assert env.get("PASEO_HOME") == "/home/alice/paseo", env
 
         with subtest("only alice and nginx reach the listener"):
             assert_owner_match()

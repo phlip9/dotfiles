@@ -39,6 +39,7 @@ let
   user = config.users.users.${cfg.user};
 
   serverExe = "${cfg.profile}/bin/agent-center-server";
+  userRuntimeDir = "/run/user/${toString user.uid}";
   cliExe = "${cfg.profile}/bin/agent-center";
   url = "http://${cfg.listenAddress}";
 
@@ -225,6 +226,10 @@ in
             message = "services.agent-center.user must be the Paseo user.";
           }
           {
+            assertion = user.uid != null;
+            message = "services.agent-center.user must have a declared uid.";
+          }
+          {
             assertion = listen.host == "127.0.0.1";
             message = "services.agent-center.listenAddress must be 127.0.0.1.";
           }
@@ -264,6 +269,11 @@ in
           unitConfig.ConditionPathExists = serverExe;
 
           environment = {
+            # Session basics that the user's login env derives from (PGHOST,
+            # SSH_AUTH_SOCK, ...), like the Paseo daemon.
+            XDG_RUNTIME_DIR = userRuntimeDir;
+            DBUS_SESSION_BUS_ADDRESS = "unix:path=${userRuntimeDir}/bus";
+
             AGENT_CENTER_ADDR = cfg.listenAddress;
             AGENT_CENTER_DATA_DIR = "/var/lib/agent-center";
             AGENT_CENTER_PASEO_BIN = lib.getExe' cfg.paseoPackage "paseo";
@@ -279,7 +289,10 @@ in
           };
 
           serviceConfig = {
-            ExecStart = "${serverExe} serve";
+            # Run via a login shell, like the Paseo daemon, so the server and
+            # the tools it runs see the user's packages and session env.
+            # see: nixos/mods/paseo.nix
+            ExecStart = "${pkgs.bashInteractive}/bin/bash -lc ${lib.escapeShellArg "exec ${serverExe} serve"}";
             User = cfg.user;
             Group = user.group;
             StateDirectory = "agent-center";
