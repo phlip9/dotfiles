@@ -197,6 +197,10 @@ sops-test-fixtures-set key:
 ssh-updatekeys:
     ./just/ssh-updatekeys.sh
 
+# Export phlip9's GitHub GPG public keys into labeled .asc files.
+gpg-updatekeys:
+    ./just/gpg-updatekeys.sh
+
 # --- grafana --- #
 
 # Dry-run save Grafana dashboard manifests (default: nixos/sauna/grafana/*.json)
