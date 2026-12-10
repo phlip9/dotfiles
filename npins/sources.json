@@ -52,9 +52,9 @@
       },
       "branch": "main",
       "submodules": false,
-      "revision": "2bbb03e34deea773cf15f1ea3164e23d0c874a8a",
-      "url": "https://github.com/Mic92/niks3/archive/2bbb03e34deea773cf15f1ea3164e23d0c874a8a.tar.gz",
-      "hash": "sha256-pe1pmLJQyt+KaqCeCTCP3tJFJ5PSjtJoUy+z3IALH6A="
+      "revision": "c3ca5367ce8110dad8f19ebdec0cab40f7cc6780",
+      "url": "https://github.com/Mic92/niks3/archive/c3ca5367ce8110dad8f19ebdec0cab40f7cc6780.tar.gz",
+      "hash": "sha256-EJqRQ/PTkGPe6HxHh68k3xgD4mxhdVy0nw+tOmjXYx4="
     },
     "nixbot": {
       "type": "Git",
