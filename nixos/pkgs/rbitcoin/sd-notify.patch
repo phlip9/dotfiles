@@ -14,18 +14,18 @@ name). A no-op when unset and on non-Unix targets.
  changelog.d/sd-notify.md                |  8 +++
  crates/rbitcoin-node/src/health.rs      |  6 +-
  crates/rbitcoin-node/src/lib.rs         |  2 +
- crates/rbitcoin-node/src/run.rs         |  7 ++
+ crates/rbitcoin-node/src/run.rs         |  8 +++
  crates/rbitcoin-node/src/sd_notify.rs   | 88 +++++++++++++++++++++++++
  crates/rbitcoin-node/tests/sd_notify.rs | 53 +++++++++++++++
  crates/rbitcoin-node/tests/suite.rs     |  1 +
- 7 files changed, 164 insertions(+), 1 deletion(-)
+ 7 files changed, 165 insertions(+), 1 deletion(-)
  create mode 100644 changelog.d/sd-notify.md
  create mode 100644 crates/rbitcoin-node/src/sd_notify.rs
  create mode 100644 crates/rbitcoin-node/tests/sd_notify.rs
 
 diff --git a/changelog.d/sd-notify.md b/changelog.d/sd-notify.md
 new file mode 100644
-index 0000000..beff1ee
+index 000000000..beff1ee64
 --- /dev/null
 +++ b/changelog.d/sd-notify.md
 @@ -0,0 +1,8 @@
@@ -38,10 +38,10 @@ index 0000000..beff1ee
 +  `starting`, `catch-up`, `indexing`, `following`, `stopping`), and shutdown
 +  sends `STOPPING=1`. Without `$NOTIFY_SOCKET` nothing is sent.
 diff --git a/crates/rbitcoin-node/src/health.rs b/crates/rbitcoin-node/src/health.rs
-index 97837b8..327b84e 100644
+index 0615ce8c1..892ed9981 100644
 --- a/crates/rbitcoin-node/src/health.rs
 +++ b/crates/rbitcoin-node/src/health.rs
-@@ -116,7 +116,11 @@ impl NodeStatus {
+@@ -128,7 +128,11 @@ impl NodeStatus {
      }
  
      pub fn enter(&self, phase: Phase) {
@@ -55,7 +55,7 @@ index 97837b8..327b84e 100644
  
      pub fn attach_p2p(&self, chain: &Arc<ChainHub>, peers: &Arc<PeerHub>) {
 diff --git a/crates/rbitcoin-node/src/lib.rs b/crates/rbitcoin-node/src/lib.rs
-index 2f31def..bcd7b94 100644
+index 2f31def3e..bcd7b9473 100644
 --- a/crates/rbitcoin-node/src/lib.rs
 +++ b/crates/rbitcoin-node/src/lib.rs
 @@ -15,6 +15,8 @@ pub mod lock;
@@ -68,18 +68,19 @@ index 2f31def..bcd7b94 100644
  
  pub use cli::{cli_main, process_main};
 diff --git a/crates/rbitcoin-node/src/run.rs b/crates/rbitcoin-node/src/run.rs
-index bcf1e94..009c6a2 100644
+index 71ed7ccc7..bae57d99e 100644
 --- a/crates/rbitcoin-node/src/run.rs
 +++ b/crates/rbitcoin-node/src/run.rs
-@@ -363,6 +363,13 @@ pub fn run_node(config: NodeConfig) -> Result<NodeHandle, NodeError> {
-     let dir_locks = crate::lock::lock_node_dirs(&config)?;
+@@ -407,6 +407,14 @@ pub fn run_node(config: NodeConfig) -> Result<NodeHandle, NodeError> {
      let params = config.chain_params()?;
      let marker = DatadirNetwork::check(config.datadir.path(), config.network, &params)?;
+     request_forced_sh_rebuild(&config)?;
 +    // The datadir is ours and on the configured network. Tell systemd the node
 +    // is up before the store opens: a schema migration or catch-up can take
 +    // hours, and a `Type=notify` start job must not wait for either.
 +    crate::sd_notify::notify(&format!(
-+        "READY=1\n{}",
++        "READY=1
++{}",
 +        crate::sd_notify::phase_state(Phase::Opening)
 +    ));
      let query = Query::open_or_create_layout_checkblocks(
@@ -87,7 +88,7 @@ index bcf1e94..009c6a2 100644
          config.check_blocks_window(),
 diff --git a/crates/rbitcoin-node/src/sd_notify.rs b/crates/rbitcoin-node/src/sd_notify.rs
 new file mode 100644
-index 0000000..fd7b282
+index 000000000..fd7b282b5
 --- /dev/null
 +++ b/crates/rbitcoin-node/src/sd_notify.rs
 @@ -0,0 +1,88 @@
@@ -181,7 +182,7 @@ index 0000000..fd7b282
 +}
 diff --git a/crates/rbitcoin-node/tests/sd_notify.rs b/crates/rbitcoin-node/tests/sd_notify.rs
 new file mode 100644
-index 0000000..e3d516f
+index 000000000..e3d516f0c
 --- /dev/null
 +++ b/crates/rbitcoin-node/tests/sd_notify.rs
 @@ -0,0 +1,53 @@
@@ -239,12 +240,15 @@ index 0000000..e3d516f
 +    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
 +}
 diff --git a/crates/rbitcoin-node/tests/suite.rs b/crates/rbitcoin-node/tests/suite.rs
-index 16b50a1..c7fed29 100644
+index da4133806..09482c5da 100644
 --- a/crates/rbitcoin-node/tests/suite.rs
 +++ b/crates/rbitcoin-node/tests/suite.rs
-@@ -6,4 +6,5 @@ mod inhibit;
+@@ -8,4 +8,5 @@ mod inhibit;
  mod lock;
  mod regtest_rpc;
  mod run;
 +mod sd_notify;
  mod tor_control;
+-- 
+2.54.0
+

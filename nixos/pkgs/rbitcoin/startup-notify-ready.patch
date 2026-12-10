@@ -24,7 +24,7 @@ catch-up, --max-run-secs 0) no longer runs the hook.
 
 diff --git a/changelog.d/startup-notify-listeners.md b/changelog.d/startup-notify-listeners.md
 new file mode 100644
-index 0000000..cf8060f
+index 000000000..cf8060fda
 --- /dev/null
 +++ b/changelog.d/startup-notify-listeners.md
 @@ -0,0 +1,9 @@
@@ -38,10 +38,10 @@ index 0000000..cf8060f
 +  that never enters tip follow (including `--max-run-secs 0`) does not run
 +  it.
 diff --git a/crates/rbitcoin-node/src/config.rs b/crates/rbitcoin-node/src/config.rs
-index df5f8a6..04d7b2d 100644
+index 576abb4da..28c60a204 100644
 --- a/crates/rbitcoin-node/src/config.rs
 +++ b/crates/rbitcoin-node/src/config.rs
-@@ -589,7 +589,7 @@ pub struct NodeConfig {
+@@ -603,7 +603,7 @@ pub struct NodeConfig {
      pub net_permission_relay: bool,
      /// `--net-permission-force-relay` (default false): implicit forcerelay on a bare CIDR grant.
      pub net_permission_force_relay: bool,
@@ -51,7 +51,7 @@ index df5f8a6..04d7b2d 100644
      /// `--alert-notify` shell command (`%s` = warning text).
      pub alert_notify: Option<String>,
 diff --git a/crates/rbitcoin-node/src/run.rs b/crates/rbitcoin-node/src/run.rs
-index eb8a214..c483f6b 100644
+index bae57d99e..842e97148 100644
 --- a/crates/rbitcoin-node/src/run.rs
 +++ b/crates/rbitcoin-node/src/run.rs
 @@ -1,6 +1,6 @@
@@ -62,7 +62,7 @@ index eb8a214..c483f6b 100644
  use bitcoin::consensus::Encodable;
  use rbitcoin_electrum::{run_electrum, ElectrumConfig, ElectrumHandle, TipNotify};
  use rbitcoin_esplora::{run_esplora, BlockTemplateFn, EsploraConfig, EsploraHandle, EsploraListen};
-@@ -1544,18 +1544,6 @@ pub async fn run_p2p(config: NodeConfig) -> Result<(), NodeError> {
+@@ -1643,18 +1643,6 @@ pub async fn run_p2p(config: NodeConfig) -> Result<(), NodeError> {
          }
      }
  
@@ -78,10 +78,10 @@ index eb8a214..c483f6b 100644
 -        }
 -    }
 -
-     if tip_follow_ready && config.max_run_secs != Some(0) && !shutdown.requested() {
-         status.enter(Phase::Following);
-         let deadline = config
-@@ -1584,6 +1572,7 @@ pub async fn run_p2p(config: NodeConfig) -> Result<(), NodeError> {
+     let mut follow_loop = false;
+     if tip_follow_ready {
+         if config.max_run_secs != Some(0) {
+@@ -1690,6 +1678,7 @@ pub async fn run_p2p(config: NodeConfig) -> Result<(), NodeError> {
          refill_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
          refill_tick.tick().await;
          let mut window_blocks: u64 = 0;
@@ -89,8 +89,8 @@ index eb8a214..c483f6b 100644
  
          loop {
              if shutdown.requested() {
-@@ -1710,6 +1699,11 @@ pub async fn run_p2p(config: NodeConfig) -> Result<(), NodeError> {
-                     info!("node: scripthash inclusion reached the tip — wallet services bound");
+@@ -1839,6 +1828,11 @@ pub async fn run_p2p(config: NodeConfig) -> Result<(), NodeError> {
+                     }
                  }
              }
 +            let wallet_bound = (config.listen.electrum.is_none() || !electrum_handles.is_empty())
@@ -99,10 +99,10 @@ index eb8a214..c483f6b 100644
 +                run_startup_notify(startup_notify.take(), &shutdown);
 +            }
  
-             // Prefer shutdown, then the 5s perf tick when both ready. Do **not**
+             // Prefer shutdown, then the perf tick when both ready. Do **not**
              // put tip_rx ahead of perf under `biased` — multi-block catch-up can
-@@ -3132,6 +3126,30 @@ pub async fn sync_tx_relay(
-     Ok(())
+@@ -3405,6 +3399,30 @@ pub fn wallet_listeners_ready(
+     false
  }
  
 +/// `/readyz` would answer ok now.
@@ -133,10 +133,10 @@ index eb8a214..c483f6b 100644
  pub async fn start_electrum_if_ready(
      sh_tip_ready: bool,
 diff --git a/crates/rbitcoin-test/tests/cross_surface.rs b/crates/rbitcoin-test/tests/cross_surface.rs
-index 56be117..b4ae50e 100644
+index 7829fb648..a4cfc3422 100644
 --- a/crates/rbitcoin-test/tests/cross_surface.rs
 +++ b/crates/rbitcoin-test/tests/cross_surface.rs
-@@ -3331,9 +3331,11 @@ async fn node_listen_and_exit() {
+@@ -3461,9 +3461,11 @@ async fn node_listen_and_exit() {
          ephemeral_addr(),
          ephemeral_addr(),
      );
@@ -148,7 +148,7 @@ index 56be117..b4ae50e 100644
      cfg.listen.electrum = Some(electrum_addr);
      cfg.electrum_idle_timeout = Duration::from_secs(2);
      cfg.listen.esplora = Some(rbitcoin_esplora::EsploraListen::Tcp(esplora_addr));
-@@ -3351,6 +3353,10 @@ async fn node_listen_and_exit() {
+@@ -3481,6 +3483,10 @@ async fn node_listen_and_exit() {
          (503, "not ready: initial block download".into()),
          "genesis tip is older than --max-tip-age"
      );
@@ -159,7 +159,7 @@ index 56be117..b4ae50e 100644
      pin_health_scrape(health_addr, false, 0.0).await;
      let (st, height) = http_get(esplora_addr, "/blocks/tip/height").await;
      assert_eq!((st, height.as_str()), (200, "0"), "esplora on genesis");
-@@ -3384,6 +3390,15 @@ async fn node_listen_and_exit() {
+@@ -3514,6 +3520,15 @@ async fn node_listen_and_exit() {
          tokio::time::sleep(Duration::from_millis(50)).await;
      };
      assert_eq!(ready, (200, "ok".into()), "a fresh tip is ready");
@@ -175,15 +175,15 @@ index 56be117..b4ae50e 100644
      pin_health_scrape(health_addr, true, 1.0).await;
      stop_run_p2p(rpc_addr, node).await;
  
-@@ -3417,7 +3432,6 @@ async fn node_listen_and_exit() {
-     // as started for `--startup-notify`.
+@@ -3545,7 +3560,6 @@ async fn node_listen_and_exit() {
+     // A failed RPC bind leaves wallet ports closed and never reports startup.
      let electrum_published = dir.join("run").join("electrum.addr");
      let _ = std::fs::remove_file(&electrum_published);
 -    let notified = dir.join("startup-notified");
+     let electrum_addr = ephemeral_addr();
      let mut cfg = listen_and_exit_cfg(&dir);
      cfg.shindex = true;
-     cfg.listen.electrum = Some("127.0.0.1:0".parse().unwrap());
-@@ -4495,7 +4509,8 @@ async fn history_len(electrum_addr: SocketAddr, scripthash: &str) -> usize {
+@@ -6069,7 +6083,8 @@ async fn history_len(electrum_addr: SocketAddr, scripthash: &str) -> usize {
  /// on the first start with it on; turning it off closes Electrum and keeps
  /// the index; turning it back on after a crash that left a collect run and
  /// a lagging high-water mark resumes the write-behind, discards the run,
@@ -193,7 +193,7 @@ index 56be117..b4ae50e 100644
  /// `--sp-tweaks` × `--prune-seqsigwit` restarts an operator sees: the
  /// index serves through the tip, prune joins it, the omit warning counts
  /// down, and once a height it needs is dropped `--sp-tweaks` is refused.
-@@ -4563,16 +4578,36 @@ async fn enter_tip_mode_indexes() {
+@@ -6137,16 +6152,36 @@ async fn enter_tip_mode_indexes() {
      stop_run_p2p(rpc_addr, node).await;
  
      // A crash left a collect run behind and the write-behind mark short of

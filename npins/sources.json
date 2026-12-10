@@ -115,9 +115,9 @@
       },
       "branch": "master",
       "submodules": false,
-      "revision": "9454658d2b37047ff42432c823817ce7f4344766",
-      "url": "https://github.com/rbitcoin-org/rbitcoin/archive/9454658d2b37047ff42432c823817ce7f4344766.tar.gz",
-      "hash": "sha256-m83vE0DmzaRMwCgnkoIpvt58BqX7qyg5T4Ty48KXHqc="
+      "revision": "6dbb2f2ec774095ff03405494caf6c69e50e528a",
+      "url": "https://github.com/rbitcoin-org/rbitcoin/archive/6dbb2f2ec774095ff03405494caf6c69e50e528a.tar.gz",
+      "hash": "sha256-yLWXk0ULIEvJXKERgyK66FIqyffuoAbWgtbXR1lIEAs="
     },
     "sops-nix": {
       "type": "Git",
