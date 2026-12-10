@@ -65,9 +65,9 @@
       },
       "branch": "main",
       "submodules": false,
-      "revision": "f15752b7a5d82760994960e80cc7ba94994f2389",
-      "url": "https://github.com/Mic92/nixbot/archive/f15752b7a5d82760994960e80cc7ba94994f2389.tar.gz",
-      "hash": "sha256-OUbiF+CyYBkEFdUZ+QYPBFmv02NFU+UR4YmnRlRA6Ls="
+      "revision": "21b4bfd2c669e576d98c4ebe7587671d1c4c59fc",
+      "url": "https://github.com/Mic92/nixbot/archive/21b4bfd2c669e576d98c4ebe7587671d1c4c59fc.tar.gz",
+      "hash": "sha256-KapD+CB0ot7jPfP1W6IwdEYjGKacsDql4JA1KuJmvWQ="
     },
     "nixos-unstable": {
       "type": "Channel",
