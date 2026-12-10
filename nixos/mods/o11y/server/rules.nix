@@ -6,8 +6,9 @@
 # - `warn`: investigate today.
 # - `info`: context for a later page or morning check.
 #
-# Design: `for` durations ride out deploy restarts (1m scrape interval),
-# `summary` states the problem, and `description` points to where to look.
+# Design: `down` windows and `for` durations ride out deploy restarts (1m
+# scrape interval), `summary` states the problem, and `description` points to
+# where to look.
 # Thresholds were back-tested against 90d of sauna data.
 #
 # Host scoping: only hosts in `server.alerting.instances` fire host alerts.
@@ -59,6 +60,12 @@ let
     "victoriametrics.service"
   ];
 
+  # True when every scrape in the last 150s (2-3 scrapes) returned 0, so a
+  # single failed scrape during a deploy restart won't put an alert into
+  # pending. Rules using this shorten their `for` by 2m to keep the same total
+  # time to fire.
+  down = selector: "max_over_time(${selector}[150s]) == 0";
+
   # Build an `alertname=~"a|b|c"` matcher.
   alertnameIn = names: ''alertname=~"${lib.concatStringsSep "|" names}"'';
 
@@ -90,10 +97,11 @@ let
       {
         alert = "TargetDown";
         expr = lib.concatStringsSep " " [
-          ''up{job!~"rbitcoin|blackbox", ${inst}} == 0''
-          ''or up{job="blackbox"} == 0''
+          (down ''up{job!~"rbitcoin|blackbox", ${inst}}'')
+          "or"
+          (down ''up{job="blackbox"}'')
         ];
-        for = "5m";
+        for = "3m";
         labels.severity = "warn";
         annotations = {
           summary = "{{ $labels.job }} scrape failing";
@@ -323,12 +331,14 @@ let
       }
       {
         alert = "UnitNotActive";
-        expr = lib.concatStrings [
-          ''node_systemd_unit_state{state="active", ${inst}, name=~"''
-          (lib.concatStringsSep "|" watchedUnits)
-          ''"} == 0''
-        ];
-        for = "5m";
+        expr = down (
+          lib.concatStrings [
+            ''node_systemd_unit_state{state="active", ${inst}, name=~"''
+            (lib.concatStringsSep "|" watchedUnits)
+            ''"}''
+          ]
+        );
+        for = "3m";
         labels.severity = "warn";
         annotations = {
           summary = "{{ $labels.name }} not active";
@@ -518,10 +528,10 @@ let
       {
         alert = "PgDown";
         expr = lib.concatStringsSep " " [
-          "pg_up{${inst}} == 0"
-          "or pg_exporter_last_scrape_error{${inst}} > 0"
+          (down "pg_up{${inst}}")
+          "or min_over_time(pg_exporter_last_scrape_error{${inst}}[150s]) > 0"
         ];
-        for = "2m";
+        for = "1m";
         labels.severity = "warn";
         annotations = {
           summary = "postgres down or its exporter can't query it";
@@ -572,8 +582,8 @@ let
     rules = [
       {
         alert = "ProbeFailed";
-        expr = ''probe_success{job="blackbox"} == 0'';
-        for = "5m";
+        expr = down ''probe_success{job="blackbox"}'';
+        for = "3m";
         labels.severity = "warn";
         annotations = {
           summary = "{{ $labels.instance }} unreachable from sauna";
@@ -607,8 +617,8 @@ let
     rules = [
       {
         alert = "NginxDown";
-        expr = "nginx_up{${inst}} == 0";
-        for = "3m";
+        expr = down "nginx_up{${inst}}";
+        for = "1m";
         labels.severity = "warn";
         annotations = {
           summary = "nginx stub_status unreachable";
@@ -810,8 +820,8 @@ let
       # TargetDown for rbitcoin: slow starts, so a longer `for`.
       {
         alert = "RbitcoinDown";
-        expr = ''up{job="rbitcoin", ${inst}} == 0'';
-        for = "10m";
+        expr = down ''up{job="rbitcoin", ${inst}}'';
+        for = "8m";
         labels.severity = "warn";
         annotations = {
           summary = "rbitcoin /metrics unreachable";

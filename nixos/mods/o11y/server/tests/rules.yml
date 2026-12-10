@@ -793,3 +793,55 @@ tests:
         groupname: targets
         alertname: HostNotReporting
         exp_alerts: []
+
+  # A single failed scrape at 10m (as during a deploy restart) should not
+  # put any availability alert into pending.
+  - name: availability rules ignore a single failed check
+    interval: 1m
+    input_series:
+      - series: 'up{job="grafana", instance="sauna"}'
+        values: 1x9 0 1x20
+      - series: 'up{job="blackbox", instance="https://example.com/"}'
+        values: 1x9 0 1x20
+      - series: 'up{job="rbitcoin", instance="sauna"}'
+        values: 1x9 0 1x20
+      - series: 'probe_success{job="blackbox", instance="https://example.com/"}'
+        values: 1x9 0 1x20
+      - series: >-
+          node_systemd_unit_state{name="grafana.service", state="active",
+          instance="sauna"}
+        values: 1x9 0 1x20
+      - series: 'pg_up{instance="sauna"}'
+        values: 1x9 0 1x20
+      - series: 'pg_exporter_last_scrape_error{instance="sauna"}'
+        values: 0x9 1 0x20
+      - series: 'nginx_up{instance="sauna"}'
+        values: 1x9 0 1x20
+    metricsql_expr_test:
+      - expr: >-
+          count_over_time(ALERTS{alertname=~"TargetDown|RbitcoinDown|ProbeFailed|UnitNotActive|PgDown|NginxDown"}[30m])
+        eval_time: 30m
+        exp_samples: []
+
+  # An outage starting at 10m still fires at 15m (2m `down` window + 3m `for`).
+  - name: TargetDown still fires 5m into an outage
+    interval: 1m
+    input_series:
+      - series: 'up{job="grafana", instance="sauna"}'
+        values: 1x9 0x20
+    alert_rule_test:
+      - eval_time: 14m
+        groupname: targets
+        alertname: TargetDown
+        exp_alerts: []
+      - eval_time: 15m
+        groupname: targets
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: warn
+              job: grafana
+              instance: sauna
+            exp_annotations:
+              summary: grafana scrape failing
+              description: Service down or wedged? journalctl -u <its unit>
