@@ -212,17 +212,19 @@ in
     from testlib import (
         CMD_TIMEOUT,
         CURL,
+        UP_TIMEOUT,
+        WAIT_TIMEOUT,
         batch_requests,
         dump_evidence,
         wait_fast,
         wait_for_cmd,
         wait_for_http,
-        wait_for_port,
     )
     from testlib.o11y import (
         ALLOY_URL,
         PYRO_URL,
         VL_URL,
+        VM_URL,
         journal_emit,
         pyro_fn_names,
         pyro_window,
@@ -249,6 +251,7 @@ in
 
     EVIDENCE = [
         (server, [
+            "ss -Hltunp",
             "journalctl --no-pager -o cat -u nginx | tail -n 40",
             "tail -n 30 /var/log/nginx/access.log",
             "journalctl --no-pager -o cat -u victoriametrics | tail -n 20",
@@ -370,10 +373,11 @@ in
                 "| awk '/^http_client_request_duration_seconds_count.*otelcol\\.exporter\\.otlphttp\\.remote/ && $NF > 0 {ok=1} "
                 "END {exit !ok}'",
             )
-            server.succeed(
-                "systemctl start --no-block nginx", timeout=CMD_TIMEOUT
-            )
-            wait_for_port(server, 443)
+            server.succeed("systemctl start nginx", timeout=UP_TIMEOUT)
+            # Wait over HTTPS from collector: `nginx -t` briefly listens on :443
+            # in ExecStartPre, and nginx binds 0.0.0.0:443 / [::]:443 before
+            # forking workers that accept TLS.
+            wait_for_http(collector, f"{INGEST}/", status=404)
 
         with subtest("HTTPS ingest permits only the write routes and POST"):
             checks = [
@@ -395,6 +399,7 @@ in
                 assert got == want, (url, method, got, want)
 
         with subtest("remote write authenticates and pins the instance label"):
+            wait_for_http(server, f"{VM_URL}/ping")
             fixture = write_request(
                 "o11y_test_first", ("instance", "spoof"), ("instance", "dup")
             )
@@ -501,13 +506,20 @@ in
                 timeout=CMD_TIMEOUT,
             )
             window = pyro_window(push_ms, before_ms=60_000, after_ms=600_000)
-            wait_fast(
-                lambda: "${hotFn}" in pyro_fn_names(
+            last_fns: list[set[str]] = [set()]
+
+            def has_hot_fn() -> bool:
+                last_fns[0] = pyro_fn_names(
                     server, "${profileType}", '{service_name="${service}"}',
-                    window=window,
-                ),
-                "profile stack containing ${hotFn}",
-            )
+                    window=window, retry_timeout=WAIT_TIMEOUT,
+                )
+                return "${hotFn}" in last_fns[0]
+
+            try:
+                wait_fast(has_hot_fn, "profile stack containing ${hotFn}")
+            except Exception:
+                print(f"last profile functions: {sorted(last_fns[0])}")
+                raise
 
         with subtest("vmagent replaces the instance label on real scrapes"):
             query = 'vm_app_version{job="spoof"}'
