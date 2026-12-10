@@ -21,8 +21,10 @@
       let
         patchFiles = [
           # Keep probes alive. GC can close off-CPU BPF links while Alloy still
-          # reports healthy. Drop the patch once the upstream fix ships.
+          # reports healthy. Fixed upstream in #7688, which ships in 1.23.0
+          # (not backported to 1.22.x). Drop the patch once we're on >= 1.23.0.
           # see: https://github.com/grafana/alloy/issues/7675
+          # see: https://github.com/grafana/alloy/pull/7688
           ./ebpf-keep-probes-alive.patch
 
           # Retain exited targets for two report intervals w/ targets_only
