@@ -451,6 +451,19 @@ in
       "secrets-manager-key:${cfg.grafana.secretsManagerKeyFile}"
     ];
 
+    # Restart Grafana in place on deploy instead of stopping and starting it.
+    # The default stop/start leaves Grafana down until every changed unit has
+    # finished stopping (~14s vs ~2.5s). Systemd runs the new unit's stop hooks
+    # against the old process on restart, so assert there are none.
+    systemd.services.grafana.stopIfChanged =
+      let
+        svcCfg = config.systemd.services.grafana.serviceConfig;
+      in
+      assert lib.assertMsg (
+        !(svcCfg ? ExecStop || svcCfg ? ExecStopPost)
+      ) "grafana: stopIfChanged = false requires no ExecStop/ExecStopPost";
+      false;
+
     # --- Grafana Git Sync --- #
 
     # Repositories can't be file-provisioned; oneshot unit upserts + pulls.
