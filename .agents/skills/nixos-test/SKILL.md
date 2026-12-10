@@ -73,7 +73,7 @@ Import from `testlib` (`nixos/tests/lib/testlib/__init__.py`) and
 |---|---|
 | `CURL` / `CURL_QUIET` | bounded curl (`--connect-timeout 2 --max-time 10`) |
 | `CMD_TIMEOUT` / `WAIT_TIMEOUT` / `UP_TIMEOUT` | standard `timedelta` bounds (15s / 30s / 60s) |
-| `wait_for_cmd` / `wait_for_port` / `wait_for_http` | fast back-to-back drop-ins (no 1s driver sleep) |
+| `wait_for_cmd` / `wait_for_port` / `wait_for_http` | fast back-to-back drop-ins (no 1s driver sleep; `wait_for_http` takes optional `status=`, `headers=`) |
 | `wait_for_value` / `wait_fast` | back-to-back predicate polling (return value or bool) |
 | `batch_requests` | N `(url, method)` checks in one `curl -K -` (reuses TLS/HTTP2) |
 | `dump_evidence` | bounded diagnostic dump on exception |
@@ -127,9 +127,12 @@ extra effort to refactor and improve existing helpers so all tests benefit.
 ## 3. Systemd & `systemd-nspawn` gotchas
 
 - `Type=simple` units: `wait_for_unit` succeeds on fork, before sockets bind or
-  files exist. Wait on `wait_for_port` (`ss -Hltn`, always numeric `-n`, since
-  `-t` resolves `:443` -> `:https`) or `wait_for_http` on `/health` /
-  `/-/ready`.
+  files exist. Prefer `wait_for_http` (from the client side; use `status=404` on
+  write-only routes) over `wait_for_port`: `ExecStartPre` scripts like
+  `nginx -t` briefly call `listen()` on every configured port and exit before
+  `ExecStart` runs, and dual-stack servers bind IPv4/IPv6 sequentially before
+  workers accept. Use `wait_for_port` (`ss -Hltn`, always numeric `-n`) only for
+  simple single-listener TCP services without `ExecStartPre` binds.
 - Path/event-activated targets: `wait_for_unit` fails fast if a unit is
   inactive w/ no pending job. Poll `wait_for_cmd(node, "systemctl is-active
   <target>")` when only a `.path` unit starts it.
