@@ -116,7 +116,12 @@ def wait_for_port(
     port: int,
     timeout: dt.timedelta = WAIT_TIMEOUT,
 ) -> None:
-    """Fast TCP listen check via `ss -Hltn`, without `wait_for_open_port`'s 1s sleep."""
+    """Fast TCP listen check via `ss -Hltn` (no 1s sleep).
+
+    Avoid for services whose `ExecStartPre` briefly binds sockets (e.g.
+    `nginx -t`) or dual-stack listeners where one family binds before workers
+    accept; prefer `wait_for_http` from the client side.
+    """
     wait_for_cmd(
         node,
         f"ss -Hltn 'sport = :{port}' | grep -q :{port}",
@@ -128,13 +133,29 @@ def wait_for_http(
     node: Machine,
     url: str,
     timeout: dt.timedelta = UP_TIMEOUT,
+    *,
+    status: int | None = None,
+    headers: Sequence[str] = (),
 ) -> str:
-    """Fast HTTP 2xx readiness poll using bounded silent curl."""
-    return wait_for_cmd(
-        node,
-        f"{CURL_QUIET} {shlex.quote(url)}",
-        timeout=timeout,
+    """Fast HTTP readiness poll using bounded curl.
+
+    Defaults to any 2xx response and returns the body. When `status` is set,
+    polls until that exact HTTP status code is returned (e.g. `404` on a
+    write-only ingress) and returns `""`.
+    """
+    hdrs = "".join(f" -H {shlex.quote(header)}" for header in headers)
+    if status is None:
+        return wait_for_cmd(
+            node,
+            f"{CURL_QUIET}{hdrs} {shlex.quote(url)}",
+            timeout=timeout,
+        )
+    cmd = (
+        f"code=$({CURL}{hdrs} -o /dev/null -w '%{{http_code}}' "
+        f"{shlex.quote(url)}); "
+        f'[ "$code" = "{status}" ] || {{ echo "HTTP $code"; exit 1; }}'
     )
+    return wait_for_cmd(node, cmd, timeout=timeout)
 
 
 def batch_requests(

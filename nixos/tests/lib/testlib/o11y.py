@@ -112,10 +112,11 @@ def vm_query(
     base = shlex.quote(url)
     query = shlex.quote(promql)
     prefix = f"{CURL} -f {base}/internal/force_flush && " if flush else ""
-    out = node.succeed(
+    rc, out = node.execute(
         prefix + f"{CURL} -f {base}/api/v1/query --data-urlencode query={query}",
         timeout=timeout,
     )
+    assert rc == 0, (rc, out)
     return json.loads(out)["data"]["result"]
 
 
@@ -274,11 +275,12 @@ def pyro_post(
     data = shlex.quote(json.dumps(payload))
     endpoint = shlex.quote(f"{url}/querier.v1.QuerierService/{method}")
     if retry_timeout is None:
-        out = node.succeed(
+        rc, out = node.execute(
             f"{CURL} -f -H 'Content-Type: application/json' "
             f"--data-binary {data} {endpoint}",
             timeout=cmd_timeout,
         )
+        assert rc == 0, (rc, out)
         resp = json.loads(out)
         assert isinstance(resp, dict), out
         return resp
