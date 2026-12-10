@@ -200,6 +200,21 @@ in
       wants = [ "network-online.target" ];
     };
 
+    # Restart nixbot in place on deploy instead of stopping and starting it
+    # (matching upstream niks3). The default stop/start also stops
+    # nixbot.socket, causing nginx connection errors until nixbot comes back,
+    # whereas an in-place restart keeps the socket open. Systemd runs the new
+    # unit's stop hooks against the old process on restart, so assert there are
+    # none. Restart nixbot.socket manually if the socket unit itself changes.
+    systemd.services.nixbot.stopIfChanged =
+      let
+        svcCfg = config.systemd.services.nixbot.serviceConfig;
+      in
+      assert lib.assertMsg (
+        !(svcCfg ? ExecStop || svcCfg ? ExecStopPost)
+      ) "nixbot: stopIfChanged = false requires no ExecStop/ExecStopPost";
+      false;
+
     # --- Secrets --- #
 
     sops.secrets = {
