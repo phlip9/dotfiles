@@ -258,6 +258,10 @@ nix shell -f . pkgs.cpio pkgs.zstd pkgs.xz pkgs.gzip --command \
   including intervening patch releases; fixes already in OLD are not new
   upgrade benefits. Source changelogs:
   `nix build -f "$np" <pkg>.src`, or GitHub releases.
+- Metrics exporter bumps (`node_exporter`, ...): dashboards and alert rules
+  depend on metric names. Run old and new binaries side by side on spare
+  ports, then diff the `/metrics` series names and label sets. Grep
+  `nixos/` for any changed name.
 
 ### 1f. Classify
 
@@ -327,6 +331,10 @@ just nix-fmt && just nix-lint && git status --short
 Done when: both logs `exit=0`, all tests passed, no eval warnings, fmt/lint
 clean, re-run of 1e diffs shows nothing unexplained.
 
+A test that passed on NEW but fails after an unrelated rebuild is likely a
+flake. Re-run it a few times (`nix build --rebuild`). Report the failure
+rate and the suspected race; don't fix it on the upgrade branch.
+
 ## Phase 4: lockstep updates
 
 After the nixos-unstable commits, bump npins that track nixos-unstable:
@@ -356,8 +364,9 @@ npins update nixbot niks3 disko
 
 Then the Grafana plugins, one commit each
 (`grafana-canvas-panel: 13.4.0 -> 13.5.0`). A plugin that needs a newer
-Grafana fails the sauna build (`gfPluginsCheck`); `nixosTests.o11y` loads
-both.
+Grafana fails the sauna build (`gfPluginsCheck`). `nixosTests.o11y` loads
+canvas; the pyroscope datasource loads only w/ profiling enabled
+(`nixosTests.o11y-profiling`, `o11y-ingest`).
 
 ```bash
 just phlippkgs-update grafana-canvas-panel grafana-pyroscope-datasource
