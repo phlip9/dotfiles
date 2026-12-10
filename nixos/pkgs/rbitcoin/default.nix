@@ -9,7 +9,9 @@
   lib,
   pkg-config,
   pkgs,
+  runCommandCC,
   sources,
+  stdenv,
 }:
 
 let
@@ -90,11 +92,27 @@ let
       cargoArtifacts = craneLib.buildDepsOnly (
         cargoTestArgs // { pname = "rbitcoin-test"; }
       );
+
       # Only need the test result, not the `target/` dir.
       doInstallCargoArtifacts = false;
+
       meta.platforms = rbitcoin.meta.platforms;
+      # Some rbitcoin tests intentionally `process.abort()`. These show up as
+      # scary systemd-coredump logs. Silence these logs with this LD_PRELOAD.
+      "CARGO_TARGET_${stdenv.hostPlatform.rust.cargoEnvVarTarget}_RUNNER" =
+        "env LD_PRELOAD=${noCoredumpPreload}";
     }
   );
+
+  # Marks each test process non-dumpable, so the kernel skips the coredump.
+  noCoredumpPreload = runCommandCC "rbitcoin-test-no-coredump.so" { } ''
+    $CC -shared -fPIC -x c -o $out - <<'EOF'
+    #include <sys/prctl.h>
+    __attribute__((constructor)) static void no_coredump(void) {
+      prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
+    EOF
+  '';
 in
 rbitcoin.overrideAttrs (prev: {
   patches = (prev.patches or [ ]) ++ patches;
