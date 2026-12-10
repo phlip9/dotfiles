@@ -11,22 +11,73 @@ evaluation_interval: 1m
 
 tests:
   # Grafana creates the health check counter on its first check, so a Git
-  # Sync controller stuck since startup leaves no series at all.
+  # Sync controller stuck since startup leaves no series at all. Grafana
+  # starts at 0m: 5m startup grace + 30m `for`.
   - name: GrafanaSyncStalled fires w/o any health check series
     interval: 1m
     input_series:
       - series: 'grafana_stat_totals_repositories{job="grafana"}'
         values: 1x40
+      - series: 'process_start_time_seconds{job="grafana"}'
+        values: 946684800x40
     alert_rule_test:
-      - eval_time: 29m
+      - eval_time: 34m
         groupname: grafana
         alertname: GrafanaSyncStalled
         exp_alerts: []
-      - eval_time: 30m
+      - eval_time: 35m
         groupname: grafana
         alertname: GrafanaSyncStalled
         exp_alerts:
           - exp_labels:
+              severity: warn
+            exp_annotations:
+              summary: Grafana Git Sync stopped checking its repository
+              description: systemctl restart grafana-git-sync-setup
+
+  # Grafana restarts at 60m. `grafana_stat_totals_*` read 0 until the stats
+  # collector's first run (60-62m), and the health check counter resets.
+  # Not even pending: a pending alert is still a spurious alert.
+  - name: GrafanaSyncStalled stays quiet across a Grafana restart
+    interval: 1m
+    input_series:
+      - series: 'grafana_stat_totals_repositories{job="grafana"}'
+        values: 1x59 0x2 1x30
+      - series: 'process_start_time_seconds{job="grafana"}'
+        values: 946684800x59 946688400x32
+      - series: >-
+          grafana_provisioning_health_checked_total{job="grafana",
+          resource="repository", outcome="success"}
+        values: 0+1x59 0+1x32
+    metricsql_expr_test:
+      - expr: >-
+          count_over_time(ALERTS{alertname="GrafanaSyncStalled"}[92m])
+        eval_time: 92m
+        exp_samples: []
+
+  # The startup grace only delays a real missing Repository after a restart.
+  - name: GrafanaSyncStalled fires when the Repository is gone after restart
+    interval: 1m
+    input_series:
+      - series: 'grafana_stat_totals_repositories{job="grafana"}'
+        values: 1x59 0x40
+      - series: 'process_start_time_seconds{job="grafana"}'
+        values: 946684800x59 946688400x40
+      - series: >-
+          grafana_provisioning_health_checked_total{job="grafana",
+          resource="repository", outcome="success"}
+        values: 0+1x59 _x40
+    alert_rule_test:
+      - eval_time: 94m
+        groupname: grafana
+        alertname: GrafanaSyncStalled
+        exp_alerts: []
+      - eval_time: 95m
+        groupname: grafana
+        alertname: GrafanaSyncStalled
+        exp_alerts:
+          - exp_labels:
+              job: grafana
               severity: warn
             exp_annotations:
               summary: Grafana Git Sync stopped checking its repository

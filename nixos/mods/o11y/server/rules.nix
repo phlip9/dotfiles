@@ -486,13 +486,21 @@ let
       # Fires when no Repository resource exists, or when health checks stop.
       # Grafana creates the counter on its first check, so treat a missing
       # counter as 0 when Grafana is up and has a Repository.
+      #
+      # Skip Grafana's first 5m of uptime. `grafana_stat_totals_*` read 0
+      # until the stats collector's first run, 30-120s after startup, and
+      # after a >2h outage the counter is flat until the first check, ~1m
+      # after startup. Either left this pending after every restart.
+      # see: grafana pkg/infra/usagestats/statscollector/service.go
       {
         alert = "GrafanaSyncStalled";
         expr = lib.concatStrings [
-          "((sum(increase(grafana_provisioning_health_checked_total"
+          "(((sum(increase(grafana_provisioning_health_checked_total"
           ''{resource="repository"}[2h])) or vector(0)) < 1''
           " and on() grafana_stat_totals_repositories >= 1)"
-          " or grafana_stat_totals_repositories < 1"
+          " or grafana_stat_totals_repositories < 1)"
+          " and on() time() - process_start_time_seconds"
+          ''{job="grafana"} >= 300''
         ];
         for = "30m";
         labels.severity = "warn";
