@@ -427,7 +427,7 @@
     pkgs.wl-clipboard
 
     # path of exile 1+2 build planner
-    phlipPkgsNixos.rusty-path-of-building
+    pkgs.rusty-path-of-building
 
     # path of exile (game) price checker
     phlipPkgsNixos.awakened-poe-trade

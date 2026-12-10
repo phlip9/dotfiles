@@ -62,9 +62,6 @@ Check each on every upgrade. Drop once obsolete.
   upstream targets Electron 40 and calls main-process `clipboard.readText()`
   synchronously; Electron 44 made it async. Drop once upstream's
   `main/package.json` targets Electron >= 44.
-- `rusty-path-of-building` `aws-lc`/`zstd` `buildInputs` override
-  (`nixos/pkgs/rusty-path-of-building.nix`): drop once nixpkgs'
-  `pkgs/by-name/ru/rusty-path-of-building/package.nix` declares them.
 
 ## Version mentions
 
