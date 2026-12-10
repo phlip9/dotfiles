@@ -107,6 +107,7 @@
     from testlib.o11y import (
         ALLOY_URL,
         VL_URL,
+        VM_URL,
         journal_emit,
         metric_sum,
         metrics_scrape,
@@ -368,6 +369,7 @@
             assert "victorialogs.service" in deps["After"].split(), deps
             for kind in ("Requires", "BindsTo", "PartOf"):
                 assert "victorialogs.service" not in deps[kind].split(), deps
+            wait_for_http(machine, f"{VM_URL}/ping")
             wait_for_vm_labels(
                 machine,
                 'otelcol_exporter_sent_log_records_total{job="alloy"} > 0',

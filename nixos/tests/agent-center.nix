@@ -123,6 +123,7 @@
         CURL_QUIET,
         dump_evidence,
         wait_for_cmd,
+        wait_for_http,
     )
 
     EVIDENCE = [
@@ -188,9 +189,14 @@
             assert_owner_match()
 
         machine.wait_for_unit("oauth2-proxy.service")
-        machine.wait_for_open_port(4180)
+        wait_for_http(machine, "http://127.0.0.1:4180/ping")
         machine.wait_for_unit("nginx.service")
-        machine.wait_for_open_port(80)
+        wait_for_http(
+            machine,
+            "http://127.0.0.1/api/x",
+            headers=["Host: agent-center.test"],
+            status=307,
+        )
 
         with subtest("no login redirects to oauth2-proxy"):
             code_loc = machine.succeed(

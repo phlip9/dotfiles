@@ -78,9 +78,14 @@
         dump_evidence,
         wait_for_cmd,
         wait_for_http,
-        wait_for_port,
     )
-    from testlib.o11y import VL_URL, vl_query, vl_tenants, wait_for_vm_labels
+    from testlib.o11y import (
+        VL_URL,
+        VM_URL,
+        vl_query,
+        vl_tenants,
+        wait_for_vm_labels,
+    )
 
     QUERY = "http://127.0.0.1:9429"
     GF = "http://127.0.0.1:3000"
@@ -132,7 +137,7 @@
         assert foreign["_msg"] == FOREIGN, foreign
 
         with subtest("VictoriaLogs and the read-only listener bind loopback"):
-            wait_for_port(machine, 9429)
+            wait_for_http(machine, f"{QUERY}/", status=404)
             out = machine.succeed("ss -Hltn", timeout=CMD_TIMEOUT)
             endpoints = [line.split()[3] for line in out.splitlines()]
             assert sorted(
@@ -197,6 +202,7 @@
             )
 
         with subtest("vmagent scrapes VictoriaLogs"):
+            wait_for_http(machine, f"{VM_URL}/ping")
             wait_for_vm_labels(machine, 'up{job="victorialogs"} == 1')
 
         wait_for_http(machine, f"{GF}/api/health")

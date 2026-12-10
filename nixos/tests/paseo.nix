@@ -501,12 +501,10 @@
 
     from testlib import (
         CMD_TIMEOUT,
-        CURL,
         UP_TIMEOUT,
         dump_evidence,
         wait_for_cmd,
         wait_for_http,
-        wait_for_port,
         wait_for_value,
     )
 
@@ -570,11 +568,11 @@
             assert relay_health["status"] == "ok", relay_health
 
             machine.wait_for_unit("nginx.service", timeout=UP_TIMEOUT)
-            wait_for_port(machine, 80)
             proxied_relay = json.loads(
-                machine.succeed(
-                    f"{CURL} -f -H 'Host: relay.test' http://127.0.0.1/health",
-                    timeout=CMD_TIMEOUT,
+                wait_for_http(
+                    machine,
+                    "http://127.0.0.1/health",
+                    headers=["Host: relay.test"],
                 )
             )
             assert proxied_relay["status"] == "ok", proxied_relay

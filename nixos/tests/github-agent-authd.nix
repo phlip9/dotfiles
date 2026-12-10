@@ -162,9 +162,12 @@
     };
 
   testScript = ''
+    from testlib import wait_for_http
+
     machine.start()
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("fake-github-api.service")
+    wait_for_http(machine, "http://127.0.0.1:18080/", status=401)
     machine.wait_for_unit("github-agent-authd.socket")
     machine.wait_for_file("/run/github-agent-authd/socket")
 

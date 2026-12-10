@@ -72,6 +72,8 @@
     import time
     from datetime import timedelta
 
+    from testlib import wait_for_http
+
     def make_signature(secret, body):
         """Generate GitHub webhook HMAC signature."""
         mac = hmac.new(secret.encode(), body.encode(), hashlib.sha256)
@@ -80,11 +82,10 @@
     machine.start()
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("github-webhook.service")
-    machine.wait_for_open_port(8673)
 
     # Test 1: Health check endpoint.
     print("Test 1: Health check...")
-    machine.succeed("curl -f http://localhost:8673/healthz")
+    wait_for_http(machine, "http://localhost:8673/healthz")
     print("✓ Test 1 passed: Health check OK")
 
     # Test 2: Verify runOnStartup executed for repo1.

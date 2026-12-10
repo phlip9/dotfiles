@@ -93,7 +93,6 @@ in
         dump_evidence,
         wait_fast,
         wait_for_http,
-        wait_for_port,
     )
     from testlib.o11y import PYRO_URL, VM_URL, wait_for_vm_labels
 
@@ -108,14 +107,15 @@ in
     # Expected listeners for HTTP, gRPC, metastore Raft, and memberlist.
     PYRO_PORTS = {4040, 9095, 9099, 7946}
 
-    # POST to Grafana and decode the JSON response.
+    # POST to Grafana and decode the JSON response (quiet `execute` for polls).
     def gf_post(path: str, body: dict) -> dict:
         data = shlex.quote(json.dumps(body))
-        out = machine.succeed(
+        rc, out = machine.execute(
             f"{GF_CURL} -H 'Content-Type: application/json' "
             f"--data-binary {data} {GF_URL}{path}",
             timeout=CMD_TIMEOUT,
         )
+        assert rc == 0, (rc, out)
         return json.loads(out)
 
     up_query = shlex.quote('up{job="pyroscope"}')
@@ -181,13 +181,14 @@ in
             end_ms = push_ms + 600_000
 
         with subtest("vmagent scrapes Pyroscope into VictoriaMetrics"):
+            wait_for_http(machine, f"{VM_URL}/ping")
             wait_for_vm_labels(machine, 'up{job="pyroscope"} == 1')
 
         # --- Grafana datasource --- #
 
         with subtest("Grafana provisions a healthy Pyroscope datasource"):
             machine.wait_for_unit("grafana.service", timeout=UP_TIMEOUT)
-            wait_for_port(machine, 3000)
+            wait_for_http(machine, f"{GF_URL}/api/health")
             ds = json.loads(machine.succeed(
                 f"{GF_CURL} {GF_URL}/api/datasources/uid/pyroscope",
                 timeout=CMD_TIMEOUT,
