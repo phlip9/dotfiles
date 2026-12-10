@@ -162,6 +162,15 @@ before presenting changes, run the relevant lint/format/test commands and fix
 any issues.
 
 
+## ops
+
+- alerts must be reliable and trustworthy. spurious or flaky alerts are not
+  acceptable, otherwise operators begin ignoring alerts. always either fix a
+  spurious alert or remove it if it's not providing enough value.
+- likewise, flaky tests must always be fixed or removed; otherwise CI becomes
+  untrustworthy.
+
+
 ## nix
 
 this repo does NOT use flakes. do not use e.g. `nix build .#samply` syntax, it
