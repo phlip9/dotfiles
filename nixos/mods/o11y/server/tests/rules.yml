@@ -11,8 +11,8 @@ evaluation_interval: 1m
 
 tests:
   # Grafana creates the health check counter on its first check, so a Git
-  # Sync controller stuck since startup leaves no series at all. Grafana
-  # starts at 0m: 5m startup grace + 30m `for`.
+  # Sync controller stuck since startup leaves no series at all. Expect it to
+  # fire at 35m (5m startup grace + 30m `for`).
   - name: GrafanaSyncStalled fires w/o any health check series
     interval: 1m
     input_series:
@@ -35,9 +35,8 @@ tests:
               summary: Grafana Git Sync stopped checking its repository
               description: systemctl restart grafana-git-sync-setup
 
-  # Grafana restarts at 60m. `grafana_stat_totals_*` read 0 until the stats
-  # collector's first run (60-62m), and the health check counter resets.
-  # Not even pending: a pending alert is still a spurious alert.
+  # Grafana restarts at 60m, reporting 0 repositories for 2m while the health
+  # check counter resets. The alert should not even go pending.
   - name: GrafanaSyncStalled stays quiet across a Grafana restart
     interval: 1m
     input_series:
@@ -55,7 +54,8 @@ tests:
         eval_time: 92m
         exp_samples: []
 
-  # The startup grace only delays a real missing Repository after a restart.
+  # A genuinely missing Repository after a restart still fires, just delayed
+  # by the 5m startup grace period.
   - name: GrafanaSyncStalled fires when the Repository is gone after restart
     interval: 1m
     input_series:
