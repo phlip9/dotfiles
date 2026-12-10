@@ -62,6 +62,10 @@ Check each on every upgrade. Drop once obsolete.
   upstream targets Electron 40 and calls main-process `clipboard.readText()`
   synchronously; Electron 44 made it async. Drop once upstream's
   `main/package.json` targets Electron >= 44.
+- `ebpf-keep-probes-alive.patch` in `nixos/pkgs/grafana-alloy/`: off-CPU
+  BPF links get GC'd after startup (grafana/alloy#7675). Fixed upstream in
+  grafana/alloy#7688, not backported to 1.22.x. Drop once nixpkgs'
+  `grafana-alloy` >= 1.23.0, then run `nixosTests.o11y-profiling-ebpf`.
 
 ## Version mentions
 
