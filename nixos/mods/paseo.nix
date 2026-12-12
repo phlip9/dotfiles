@@ -345,6 +345,7 @@ in
                 enableACME = cfg.nginx.enableACME;
                 extraConfig = nginxVhostConfig;
                 locations = {
+                  "/".return = "404";
                   "/health".proxyPass = "http://${relayListen}";
                   "/ws" = {
                     proxyPass = "http://${relayListen}";

@@ -162,6 +162,8 @@ in
         client_max_body_size 256k;
       '';
 
+      locations."/".return = "404";
+
       locations."/webhooks/github" = {
         proxyPass = "http://[::1]:8673/webhooks/github";
         extraConfig = ''
