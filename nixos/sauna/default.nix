@@ -154,6 +154,16 @@ in
       client_body_buffer_size 1m;
     '';
 
+    # Catch-all for unknown Host/SNI (mostly scanners). Close the conn on http,
+    # reject the TLS handshake on https.
+    virtualHosts."_" = {
+      default = true;
+      rejectSSL = true;
+      extraConfig = ''
+        return 444;
+      '';
+    };
+
     virtualHosts."sauna.phlip9.com" = {
       forceSSL = true;
       enableACME = true;
