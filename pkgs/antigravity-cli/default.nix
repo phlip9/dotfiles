@@ -57,8 +57,16 @@ stdenv.mkDerivation {
     # terminal scrollback. `--settings` is a session-only overlay on top of
     # settings.json and works before any subcommand. A later user-supplied
     # `--settings` replaces this one wholesale (no merge).
+    #
+    # Also always store the OAuth token in a file. By default agy picks the
+    # store from env. W/ `SSH_CONNECTION` it uses the file
+    # `antigravity-oauth-token-unified`. W/o it, agy tries the keyring, then
+    # falls back to the legacy `antigravity-oauth-token`. On headless hosts
+    # (no Secret Service) SSH shells and the paseo daemon then see different
+    # tokens, and the paseo side keeps getting logged out.
     wrapProgram $out/bin/agy \
       --set AGY_CLI_DISABLE_AUTO_UPDATE true \
+      --set-default AGY_CLI_FORCE_FILE_TOKEN_STORAGE 1 \
       --set ANTIGRAVITY_DISABLE_EMBEDDED_RIPGREP true \
       --prefix PATH : ${lib.makeBinPath [ ripgrep ]} \
       --add-flag --settings \
