@@ -59,14 +59,30 @@ in
     pkgs.clangStdenv.cc
     pkgs.go
     pkgs.htmlq
+    pkgs.llvmPackages_latest.llvm
+    pkgs.openssl
+    pkgs.openssl.dev
+    pkgs.pkg-config
     pkgs.protobuf
     pkgs.rustup
     pkgs.uv
+    pkgs.valgrind
+    pkgs.valgrind.dev
 
     phlipPkgs.antigravity-cli
     phlipPkgs.claude-code
     phlipPkgs.codex
   ];
+
+  # Export the profile's pkg-config path in session and Bash setup.
+  home.sessionVariablesExtra = ''
+    export PKG_CONFIG_PATH="${config.home.profileDirectory}/lib/pkgconfig"
+    export LIBCLANG_PATH="${pkgs.lib.getLib pkgs.clangStdenv.cc.cc}/lib"
+  '';
+  programs.bash.initExtra = ''
+    export PKG_CONFIG_PATH="${config.home.profileDirectory}/lib/pkgconfig"
+    export LIBCLANG_PATH="${pkgs.lib.getLib pkgs.clangStdenv.cc.cc}/lib"
+  '';
 
   programs.home-manager.enable = true;
 
