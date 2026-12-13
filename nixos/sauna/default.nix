@@ -588,7 +588,7 @@ in
         "https://ci.phlip9.com/"
         "https://grafana.phlip9.com/api/health"
         "https://paseo.phlip9.com/"
-        "https://relay.paseo.phlip9.com/"
+        "https://relay.paseo.phlip9.com/health"
         "https://sauna.phlip9.com/healthz"
       ];
       grafana = {
