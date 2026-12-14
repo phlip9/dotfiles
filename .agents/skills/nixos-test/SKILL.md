@@ -59,6 +59,9 @@ Push pure logic and edge cases down before booting a machine:
 VM defaults to remember:
 - Size `virtualisation.cores` / `memorySize` deliberately (e.g. `2` for
   parallel boot, `4` when CPU-spinning workloads compete w/ daemons).
+- For SMT, also set the guest topology. With 4 vCPUs, use
+  `virtualisation.qemu.options = [ "-smp 4,cores=2,threads=2" ];`.
+  Check the guest's `thread_siblings_list` (see `bench-cpu.nix`).
 - Offline VMs running `nix` MUST set `nix.settings.substituters = lib.mkForce [
   ];` or Nix stalls ~4s per build/check retrying unreachable caches.
 

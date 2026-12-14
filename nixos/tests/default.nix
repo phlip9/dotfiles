@@ -82,6 +82,7 @@ in
 
 {
   agent-center = runNixOSTest ./agent-center.nix;
+  bench-cpu = runNixOSTest ./bench-cpu.nix;
   desktop-login = runNixOSTest ./desktop-login.nix;
   github-agent-authd = runNixOSTest ./github-agent-authd.nix;
   github-webhook = runNixOSTest ./github-webhook.nix;
