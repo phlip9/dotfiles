@@ -43,6 +43,15 @@ in
     users = [ "phlip9" ];
   };
 
+  # Reserve one physical core only while `bench-cpu` wrapper runs.
+  programs.phlip9-bench-cpu = {
+    enable = true;
+    cpus = [
+      1
+      7
+    ];
+  };
+
   # Silence mdadm warning about missing MAILADDR or PROGRAM
   boot.swraid.mdadmConf = "PROGRAM ${pkgs.coreutils}/bin/true";
 
