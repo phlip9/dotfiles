@@ -18,6 +18,7 @@
 
   (sources.sops-nix + "/modules/sops/default.nix")
   ./agent-center.nix
+  ./bench-cpu
   ./darwin-builder.nix
   ./etc-hosts.nix
   ./github-agent-authd.nix
