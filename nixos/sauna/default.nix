@@ -50,6 +50,7 @@ in
       1
       7
     ];
+    pinFreq = true;
   };
 
   # Silence mdadm warning about missing MAILADDR or PROGRAM
