@@ -1,5 +1,5 @@
 # Reserve one physical core for a single-thread benchmark as phlip9.
-#   bench-cpu [--wait SECONDS] -- COMMAND [ARG ...]
+#   bench-cpu [--wait SECONDS] [--[no-]pin-freq] -- COMMAND [ARG ...]
 #
 # Pinning alone leaves the SMT sibling open to competing work. The wrapper
 # uses sudo systemd-run to start bench-run.service in an isolated cgroup v2
@@ -7,9 +7,13 @@
 # on the first CPU, leaving its sibling idle. Exit or cancellation releases
 # both CPUs before the next caller gets the lock.
 #
+# When pinFreq is enabled (or --pin-freq is passed), ExecStartPre/Post root
+# hooks disable intel_pstate turbo on all CPUs and raise the benchmark CPU's
+# scaling_min_freq to base_frequency, restoring saved values on exit.
+#
 # Build first. Each run has a 1 h limit. Only PATH is forwarded from the
-# shell. Clock policy stays unchanged. Watch for thermal warnings and
-# compare cycles/op alongside ns/op to spot turbo variation.
+# shell. Watch for thermal warnings and check cycles/ref-cycles == 1.00 to
+# spot power or AVX throttling below base frequency.
 # see: nixos/mods/bench-cpu/bench-cpu.py
 {
   config,
@@ -23,10 +27,12 @@ let
   systemdRun = lib.getExe' config.systemd.package "systemd-run";
   script =
     builtins.replaceStrings
-      [ "@cpus@" "@systemd-run@" ]
+      [ "@cpus@" "@systemd-run@" "@pin-freq@" "@cpufreq-root@" ]
       [
         cpus
         systemdRun
+        (if cfg.pinFreq then "true" else "false")
+        cfg.cpufreqRoot
       ]
       (builtins.readFile ./bench-cpu.py);
 in
@@ -43,6 +49,13 @@ in
         Two logical CPUs on the same core. Run the command on the first
         and leave its SMT sibling idle. Checked against sysfs at launch.
       '';
+    };
+    pinFreq = lib.mkEnableOption "base-freq pinning (no_turbo on all CPUs)";
+    cpufreqRoot = lib.mkOption {
+      type = lib.types.str;
+      default = "/sys/devices/system/cpu";
+      internal = true;
+      description = "Sysfs root for intel_pstate/cpufreq files (test seam).";
     };
   };
 
