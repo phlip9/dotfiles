@@ -67,6 +67,18 @@
       lib.concatMapStrings (patch: "patch -p1 < ${patch}\n") patchFiles
       + prev.patchPhase;
 
+    # A full stack delta map degrades native unwinding. Warn once per file
+    # per backoff interval without burying unrelated Alloy errors on sauna.
+    # Patch a local copy of the pinned profiler from nixpkgs' Go proxy.
+    preBuild = ''
+      profiler=go.opentelemetry.io/ebpf-profiler
+      go mod download "$profiler"
+      cp -r "$(go list -m -f '{{.Dir}}' "$profiler")" ./ebpf-profiler
+      chmod -R u+w ./ebpf-profiler
+      patch -d ebpf-profiler -p1 < ${./ebpf-warn-stack-delta-map-full.patch}
+      go mod edit -replace="$profiler=./ebpf-profiler"
+    '';
+
     # Run unit tests for our patched packages in-derivation (reuse warm GOCACHE
     # and vendor). `nodocker` to skip container tests.
     postCheck = ''
