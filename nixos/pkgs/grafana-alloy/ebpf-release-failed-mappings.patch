@@ -1,0 +1,182 @@
+From 21056b17cbde6ee4706601ece3f52bb4790b5505 Mon Sep 17 00:00:00 2001
+From: Simone Primarosa <simone.primarosa@gmail.com>
+Date: Mon, 14 Dec 2026 12:21:39 +0100
+Subject: [PATCH] fix: release executables of a failed maps read (#2221)
+
+Backported to grafana/opentelemetry-ebpf-profiler 01c499662e68.
+Adapt the regression test to the older process and eBPF handler APIs.
+
+diff --git a/processmanager/processinfo.go b/processmanager/processinfo.go
+index 35b97619f..7acb0e1e0 100644
+--- a/processmanager/processinfo.go
++++ b/processmanager/processinfo.go
+@@ -746,13 +746,20 @@ func (pm *ProcessManager) SynchronizeProcess(pr process.Process) {
+ 	elapsed := time.Since(start)
+ 	pm.mappingStats.numProcParseErrors.Add(numParseErrors)
+ 
++	if errors.Is(err, process.ErrCallbackStopped) {
++		// Defensive: the current callback does not stop early, but the
++		// IterateMappings contract allows it. Treat as non-fatal and
++		// continue with whatever mappings were collected so far.
++		err = nil
++	}
++
+ 	if err != nil {
++		// newFrameMapping took a reference on the executable of each new mapping.
++		// The branches below discard this read, so nothing else would drop them.
++		for _, m := range mpAdd {
++			pm.eim.DecRef(host.FileIDFromLibpf(m.FrameMapping.Value().File.Value().FileID))
++		}
+ 		switch {
+-		case errors.Is(err, process.ErrCallbackStopped):
+-			// Defensive: the current callback does not stop early, but the
+-			// IterateMappings contract allows it. Treat as non-fatal and
+-			// continue with whatever mappings were collected so far.
+-			err = nil
+ 		case os.IsPermission(err):
+ 			// Ignore the synchronization completely in case of permission
+ 			// error. This implies the process is still alive, but we cannot
+--- a/processmanager/processinfo_test.go
++++ b/processmanager/processinfo_test.go
+@@ -67,6 +67,9 @@
+ func (td *testInterpreterData) Unload(interpreter.EbpfHandler) {}
+ 
+ type testEbpfHandler struct {
++	// loadedStackDeltas counts the executables whose stack deltas are in the eBPF maps.
++	loadedStackDeltas int
++
+ 	pidPageMappingInfoUpdates []struct {
+ 		pid    libpf.PID
+ 		prefix lpm.Prefix
+@@ -106,10 +109,13 @@
+ func (h *testEbpfHandler) UpdateExeIDToStackDeltas(
+ 	host.FileID, []pmebpf.StackDeltaEBPF,
+ ) (uint16, error) {
+-	return 0, nil
++	h.loadedStackDeltas++
++	// A zero map ID means no stack deltas were loaded, so the manager would never unload them.
++	return 1, nil
+ }
+ 
+ func (h *testEbpfHandler) DeleteExeIDToStackDeltas(host.FileID, uint16) error {
++	h.loadedStackDeltas--
+ 	return nil
+ }
+ 
+--- /dev/null
++++ b/processmanager/mappingrelease_test.go
+@@ -0,0 +1,114 @@
++// Copyright The OpenTelemetry Authors
++// SPDX-License-Identifier: Apache-2.0
++
++package processmanager
++
++import (
++	"debug/elf"
++	"os"
++	"syscall"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++
++	"go.opentelemetry.io/ebpf-profiler/interpreter/interpreterconfig"
++	"go.opentelemetry.io/ebpf-profiler/libpf"
++	"go.opentelemetry.io/ebpf-profiler/libpf/pfelf"
++	"go.opentelemetry.io/ebpf-profiler/nativeunwind"
++	sdtypes "go.opentelemetry.io/ebpf-profiler/nativeunwind/stackdeltatypes"
++	"go.opentelemetry.io/ebpf-profiler/process"
++	"go.opentelemetry.io/ebpf-profiler/times"
++)
++
++// oneBlockDeltaProvider returns the same stack deltas for every file.
++type oneBlockDeltaProvider struct{}
++
++func (oneBlockDeltaProvider) GetIntervalDataForFile(*pfelf.Reference) (*sdtypes.IntervalData, error) {
++	data := &sdtypes.IntervalData{}
++	data.Add(sdtypes.BasicBlock{
++		Start:  0x1000,
++		End:    0x2000,
++		Deltas: sdtypes.StackDeltaArray{{Offset: 0, Info: sdtypes.UnwindInfoStop}},
++	})
++	return data, nil
++}
++
++func (oneBlockDeltaProvider) GetAndResetStatistics() nativeunwind.Statistics {
++	return nativeunwind.Statistics{}
++}
++
++// exitingProcess is a process whose /proc/PID/maps read fails with iterErr after it has
++// returned its mappings, as a read does when the process is reaped mid-read.
++type exitingProcess struct {
++	testProcess
++	elfPath string
++	iterErr error
++}
++
++func (p *exitingProcess) IterateMappings(callback func(process.RawMapping) bool) (uint32, error) {
++	for _, m := range p.mappings {
++		if !callback(m) {
++			return 0, process.ErrCallbackStopped
++		}
++	}
++	return 0, p.iterErr
++}
++
++func (p *exitingProcess) OpenMappingFile(*process.RawMapping) (process.ReadAtCloser, error) {
++	return os.Open(p.elfPath)
++}
++
++func (p *exitingProcess) CalculateMappingFileID(*process.RawMapping) (libpf.FileID, error) {
++	return libpf.NewFileID(0x1234, 0x5678), nil
++}
++
++func TestSynchronizeProcessReleasesExecutablesOfAFailedMappingsRead(t *testing.T) {
++	elfPath, err := os.Executable()
++	require.NoError(t, err)
++
++	for name, iterErr := range map[string]error{
++		"read completes, process exits later": nil,
++		"process reaped mid-read": &os.PathError{Op: "read", Path: "/proc/123/maps",
++			Err: syscall.ESRCH},
++		"main thread exited, other thread unreadable": process.ErrNoMappings,
++	} {
++		t.Run(name, func(t *testing.T) {
++			ebpf := &testEbpfHandler{}
++			pm, err := New(t.Context(), Config{
++				FrameCacheSize:        1,
++				InterpretersConfig:    interpreterconfig.NoInterpreters(),
++				MonitorInterval:       time.Hour,
++				ExecutableUnloadDelay: time.Hour,
++				EbpfHandler:           ebpf,
++				StackDeltaProvider:    oneBlockDeltaProvider{},
++				IncludeEnvVars:        libpf.Set[string]{},
++			})
++			require.NoError(t, err)
++			t.Cleanup(pm.Close)
++
++			pm.SynchronizeProcess(&exitingProcess{
++				testProcess: testProcess{
++					pid: 123,
++					mappings: []process.RawMapping{{
++						Vaddr:  0x1000,
++						Length: 0x1000,
++						Flags:  elf.PF_R | elf.PF_X,
++						Device: 1,
++						Inode:  2,
++						Path:   elfPath,
++					}},
++				},
++				elfPath: elfPath,
++				iterErr: iterErr,
++			})
++			require.Equal(t, 1, ebpf.loadedStackDeltas, "the mapping's stack deltas were not loaded")
++
++			pm.processPIDExit(123)
++			pm.ProcessedUntil(times.GetKTime())
++			require.NoError(t, pm.eim.CleanupUnused(0))
++			require.Zero(t, ebpf.loadedStackDeltas,
++				"stack deltas of a mapping from a failed read stay in the eBPF maps")
++		})
++	}
++}

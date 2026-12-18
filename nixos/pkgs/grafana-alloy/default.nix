@@ -67,15 +67,17 @@
       lib.concatMapStrings (patch: "patch -p1 < ${patch}\n") patchFiles
       + prev.patchPhase;
 
-    # A full stack delta map degrades native unwinding. Warn once per file
-    # per backoff interval without burying unrelated Alloy errors on sauna.
+    # A partial /proc/PID/maps read leaked executable refs until sauna's
+    # stack delta map filled (~3 days). Drop once Alloy's profiler has
+    # OpenTelemetry 21056b17cbde. Only the test needed porting.
+    # see: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2221
     # Patch a local copy of the pinned profiler from nixpkgs' Go proxy.
     preBuild = ''
       profiler=go.opentelemetry.io/ebpf-profiler
       go mod download "$profiler"
       cp -r "$(go list -m -f '{{.Dir}}' "$profiler")" ./ebpf-profiler
       chmod -R u+w ./ebpf-profiler
-      patch -d ebpf-profiler -p1 < ${./ebpf-warn-stack-delta-map-full.patch}
+      patch -d ebpf-profiler -p1 < ${./ebpf-release-failed-mappings.patch}
       go mod edit -replace="$profiler=./ebpf-profiler"
     '';
 
@@ -89,7 +91,8 @@
         github.com/grafana/alloy/internal/component/pyroscope/ebpf \
         github.com/grafana/alloy/internal/component/pyroscope/ebpf/discovery \
         github.com/grafana/alloy/internal/component/pyroscope/ebpf/reporter \
-        github.com/grafana/alloy/internal/component/pyroscope/write
+        github.com/grafana/alloy/internal/component/pyroscope/write \
+        go.opentelemetry.io/ebpf-profiler/processmanager
     '';
   }
 )
