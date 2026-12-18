@@ -66,6 +66,12 @@ Check each on every upgrade. Drop once obsolete.
   BPF links get GC'd after startup (grafana/alloy#7675). Fixed upstream in
   grafana/alloy#7688, not backported to 1.22.x. Drop once nixpkgs'
   `grafana-alloy` >= 1.23.0, then run `nixosTests.o11y-profiling-ebpf`.
+- `ebpf-release-failed-mappings.patch` in `nixos/pkgs/grafana-alloy/`
+  fixes leaked executable refs on partial `/proc/PID/maps` reads. Check
+  Alloy's `go.mod` replacement for `go.opentelemetry.io/ebpf-profiler`.
+  Drop the patch and its `preBuild` hook once the pinned fork includes
+  open-telemetry/opentelemetry-ebpf-profiler#2221 (`21056b17cbde`) or
+  equivalent.
 
 ## Version mentions
 
