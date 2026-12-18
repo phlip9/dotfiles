@@ -126,6 +126,9 @@
 
 - use the gitignored `tmp/` dir in the repo root for all temporary notes,
   plans, scratch work, etc.
+- if you need to explore a codebase on github, DO IT ON-DISK. DONT HIT GITHUB
+  APIs. `git clone --filter=blob:none` it to `~/dev/<repo>` (if not exists),
+  create a new worktree in `tmp/` at your desired commit, and explore there.
 
 ## nixos
 
