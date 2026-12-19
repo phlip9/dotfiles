@@ -1,6 +1,10 @@
 ---
 name: grafana-dashboard
-description: Use before any Grafana work on grafana.phlip9.com, incl. every mcp-grafana tool call - querying metrics, profiles, or logs, reading dashboards, and designing, building, updating, or promoting dashboards (nixos/sauna/grafana/*.json, Git Sync from master, Scratch-folder previews)
+description: >-
+    Use before any Grafana work on grafana.phlip9.com or mcp-grafana tool calls
+    - querying metrics, profiles, or logs, reading dashboards, and designing,
+    building, updating, or promoting dashboards (nixos/sauna/grafana/*.json,
+    Scratch-folder previews)
 ---
 
 # grafana

@@ -1,6 +1,9 @@
 ---
 name: paseo-dev
-description: Use to implement, fix, or maintain phlip9's downstream paseo patches in nixos/pkgs/paseo (UI features, daemon/CLI/protocol behavior, security hardening) and their tests
+description: >-
+    Use to implement, fix, or maintain downstream paseo patches in
+    nixos/pkgs/paseo (UI features, daemon/CLI/protocol behavior, hardening) and
+    their tests
 ---
 
 # paseo patch development

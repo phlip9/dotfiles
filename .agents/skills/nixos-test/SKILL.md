@@ -1,6 +1,8 @@
 ---
 name: nixos-test
-description: Use when writing, refactoring, optimizing, or debugging NixOS VM and container tests in nixos/tests/
+description: >-
+    Use when writing, refactoring, optimizing, or debugging NixOS VM and
+    container tests in nixos/tests/
 ---
 
 # NixOS VM and container tests

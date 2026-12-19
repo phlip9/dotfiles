@@ -1,6 +1,7 @@
 ---
 name: perf-profile
-description: Use for ad-hoc CPU profiling with Linux perf
+description: >-
+    Use for ad-hoc CPU profiling with Linux perf
 ---
 
 # Ad-hoc perf profiling

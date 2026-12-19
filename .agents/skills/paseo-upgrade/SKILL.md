@@ -1,6 +1,8 @@
 ---
 name: paseo-upgrade
-description: Use to upgrade paseo (package, patches, NixOS module, tests, configs) to the latest release
+description: >-
+    Use to upgrade paseo (package, patches, NixOS module, tests, configs) to
+    the latest release
 ---
 
 # paseo upgrade
