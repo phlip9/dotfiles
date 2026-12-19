@@ -312,6 +312,8 @@ in
     import shlex
     from datetime import timedelta
 
+    from testlib.o11y import vm_flush_cmd
+
     # Exercise the same nginx-to-Unix-socket boundary used in production.
     nixbot_url = "http://localhost"
     repo = "github/acme/test-flake"
@@ -590,7 +592,7 @@ in
             'niks3_commit_objects_total{job="niks3"} >= 1',
         ):
             machine.wait_until_succeeds(
-                "curl -sf http://127.0.0.1:8428/internal/force_flush && "
+                f"{vm_flush_cmd()} && "
                 "curl -sfG http://127.0.0.1:8428/api/v1/query "
                 f"--data-urlencode {shlex.quote('query=' + query)} "
                 "| jq -e '.data.result | length > 0'",

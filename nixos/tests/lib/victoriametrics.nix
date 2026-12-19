@@ -3,7 +3,7 @@
 #   vmagent -> remote write -> VictoriaMetrics -> test query
 #
 # Import on each node running either service. VictoriaMetrics queries see
-# samples after a storage flush. Use `/internal/force_flush` to trigger one.
+# samples after a storage flush. Use testlib.o11y.vm_flush to trigger one.
 {
   services.victoriametrics.extraOptions = [
     # Include fresh samples in queries. The default offset hides the last 30s.

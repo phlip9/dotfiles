@@ -99,6 +99,8 @@
     import shlex
     from datetime import timedelta
 
+    from testlib.o11y import vm_flush_cmd
+
     datadir = "/var/lib/rbitcoin"
     rpc_socket = "/run/rbitcoin/rpc.sock"
     # nixos/mods/rbitcoin.nix wraps the cli to always use `rpc_socket`, so it
@@ -298,7 +300,7 @@
         ]
         try:
             node2.wait_until_succeeds(
-                f"curl -sf {vm_url}/internal/force_flush"
+                vm_flush_cmd(vm_url)
                 + "".join(
                     f" && curl -sfG {vm_url}/api/v1/query "
                     f"--data-urlencode {shlex.quote('query=' + query)} "

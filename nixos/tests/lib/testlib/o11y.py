@@ -88,16 +88,19 @@ def metric_sum(scrape: Sequence[str], name: str, match: str = "") -> float:
 # --- VictoriaMetrics --- #
 
 
+def vm_flush_cmd(url: str = VM_URL) -> str:
+    """Build a flush command to chain with queries in one guest round trip."""
+    # VictoriaMetrics 1.158+ rejects GET on state-changing endpoints.
+    return f"{CURL} -f -X POST {shlex.quote(url)}/internal/force_flush"
+
+
 def vm_flush(
     node: Machine,
     url: str = VM_URL,
     timeout: dt.timedelta = CMD_TIMEOUT,
 ) -> None:
     """Flush VictoriaMetrics' pending raw rows so queries can see them."""
-    node.succeed(
-        f"{CURL} -f {shlex.quote(url)}/internal/force_flush",
-        timeout=timeout,
-    )
+    node.succeed(vm_flush_cmd(url), timeout=timeout)
 
 
 def vm_query(
@@ -111,7 +114,7 @@ def vm_query(
     """Run an instant PromQL query against VictoriaMetrics."""
     base = shlex.quote(url)
     query = shlex.quote(promql)
-    prefix = f"{CURL} -f {base}/internal/force_flush && " if flush else ""
+    prefix = f"{vm_flush_cmd(url)} && " if flush else ""
     rc, out = node.execute(
         prefix + f"{CURL} -f {base}/api/v1/query --data-urlencode query={query}",
         timeout=timeout,

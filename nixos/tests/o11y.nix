@@ -131,6 +131,7 @@
         VM_URL,
         metric_sum,
         metrics_scrape,
+        vm_flush_cmd,
     )
 
     GF_URL = "http://127.0.0.1:3000"
@@ -170,7 +171,7 @@
     def vm_query_quiet(
         promql: str, *, flush: bool = True
     ) -> list[dict[str, Any]]:
-        prefix = f"{CURL} -f {VM_URL}/internal/force_flush && " if flush else ""
+        prefix = f"{vm_flush_cmd()} && " if flush else ""
         rc, out = machine.execute(
             prefix
             + f"{CURL} -f {VM_URL}/api/v1/query "

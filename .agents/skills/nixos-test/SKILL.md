@@ -82,7 +82,8 @@ Import from `testlib` (`nixos/tests/lib/testlib/__init__.py`) and
 | `wait_for_value` / `wait_fast` | back-to-back predicate polling (return value or bool) |
 | `batch_requests` | N `(url, method)` checks in one `curl -K -` (reuses TLS/HTTP2) |
 | `dump_evidence` | bounded diagnostic dump on exception |
-| `vm_flush` / `vm_query` / `vm_labels` / `wait_for_vm_labels` | VictoriaMetrics flush + PromQL helpers |
+| `vm_flush` / `vm_flush_cmd` | Flush VictoriaMetrics or build the POST command to chain with guest queries |
+| `vm_query` / `vm_labels` / `wait_for_vm_labels` | PromQL queries, labels and polling |
 | `metrics_scrape` / `metric_sum` | Prometheus text scrape + filtered sum |
 | `journal_emit` | Native journal fixtures from a real transient system or user unit |
 | `vl_query` / `vl_wait_rows` / `vl_tenants` | LogsQL reads + flush, row waits, tenant discovery |
