@@ -1,28 +1,22 @@
 # NixOS Secure Boot
 
-Follow this guide to setup secure boot on a NixOS machine using the modern
-[Limine] bootloader and [sbctl] Secure Boot key manager.
+Follow this guide to set up Secure Boot on a NixOS machine using the [Limine]
+bootloader and [sbctl] Secure Boot key manager.
 
 
 ## How this works
 
-Setting up secure boot effectively instructs the machine's BIOS to only boot
-into bootloaders that are signed by a trusted key pair. To limit our attack
-surface, we can even remove all vendor-default key pairs and replace them with
-our own. This way, our machine will only boot into trusted system
-configurations that we've explicitly signed with our own keys.
+With Secure Boot enabled, the UEFI firmware only executes EFI binaries signed
+by a trusted key pair. We generate our own key pairs
+(`/var/lib/sbctl/keys/{PK,KEK,db}`), clear all vendor-default keys, and enroll
+only our public keys as the root of trust. Removing vendor keys shrinks the
+attack surface, so the firmware only loads bootloaders we have explicitly
+signed.
 
-To get this going, we'll generate a new set of key pairs that only we control
-(`/var/lib/sbctl/keys/{PK,KEK,db}`). These keys will form our Root-of-Trust.
-
-Once we register these as our exclusive trusted pubkeys in our BIOS and enable
-Secure Boot, the only system that our machine will load is one signed with our
-keys.
-
-Then, whenever we `nixos-rebuild switch` to a new system, a new
-nixos-generation will get added to the Limine bootloader config
-(`/boot/limine/limine.conf`). This config file contains content-hashed boot
-entries:
+Whenever we run `nixos-rebuild switch`, NixOS adds a new generation to the
+Limine config (`/boot/limine/limine.conf`) with BLAKE2b content hashes on the
+kernel, initrd, and wallpaper, along with `editor_enabled: no` and
+`hash_mismatch_panic: yes`:
 
 ```bash
 $ sudo cat /boot/limine/limine.conf
@@ -30,39 +24,42 @@ timeout: 2
 editor_enabled: no
 hash_mismatch_panic: yes
 graphics: yes
-default_entry: 2
-wallpaper: boot():/limine/wallpapers/nixos-nix-wallpaper-simple-dark-gray_bootloader.png#63e4fd14a1f49bdc99a7cf8460bd032d1f223b7447495aebf7db41662a94920ef815dce8e9011aa1c4363463b0319ec33c68d1187bd3428358853ad4df1df387
-wallpaper_style: stretched
-backdrop: 2F302F
-interface_help_hidden: False
+default_entry: 1
+# ... cosmetic options
+wallpaper: boot():/limine/wallpapers/store-jkw7mb6kyc4p226h1yw3pbv3rwwlk93v-sand_dunes_cropped.jpeg#c126d0a72dc97197c84847f99ef1c95c4e037a317dd647baf0700886c59b1e6a6e21e01989c15805f000c6d039660ac864f5faa0ae55c7d6f5eecc204a650788
 
 # NixOS boot entries start here
-/+NixOS default profile
-//Generation 80
+/NixOS
+comment: Generation 64, NixOS Axolotl 27.05pre1137158.f13cc2263db2 (Linux 7.3.8), built on 2026-12-12 15:24:40
 protocol: linux
-comment: NixOS Yarara 26.05pre916364.3e2499d5539c (Linux 6.18.2), built on 2025-12-28 17:28:28
-kernel_path: boot():/limine/kernels/4yl7akp43x29szfc6lvlwd0ybfg2qkc7-linux-6.18.2-bzImage#0a26938b835bbc3c0507904437718acac71c09eee47efbcd6c3d6ac3d2d00c4c827f4b2255b3103c7dbd1a1e75c88c1ac52173704029848c3cbb083590f8935e
-cmdline: init=/nix/store/5n8j4a9kbfiv5k6bgh6kw6ngrwrzw36r-nixos-system-phlipdesk-26.05pre916364.3e2499d5539c/init loglevel=4 lsm=landlock,yama,bpf nvidia-drm.modeset=1 nvidia-drm.fbdev=1
-module_path: boot():/limine/kernels/swnrk6f0xjzc26nid3l4pfajr83gp8gc-initrd-linux-6.18.2-initrd#76f65179747161d4e9d7f7610e7032944bc8e71279a118ba9d6dbde51500c9b3d3ba50c1778e5c1c8ce837621c7c18d40b15eb40ad31773ce1858800cd7c9f71
-//Generation 79
+kernel_path: boot():/limine/kernels/krz5xw5370r32w4cd1v1hm3wrqg079j1-linux-7.3.8-bzImage#3fa1637b29c2ca70949509852e84522f9213492220ecdbd6c7b17bc7c590c7b3532517bc616f04b3cc083f4d946a82c8fd285694e9aaf310e42df80092335703
+cmdline: init=/nix/store/hhak4zgnrb5pwysy8rv39shxx3y03yn6-nixos-system-phlipdesk-27.05pre1137158.f13cc2263db2/init root=fstab loglevel=4 lsm=landlock,yama,bpf
+module_path: boot():/limine/kernels/r6mggiv5n353f17lwl5hckln0adpvjsc-initrd-linux-7.3.8-initrd#6a07becd92a23bd9da78bbc18f4873e2d1c687a3c3b4e4335e4b777d0f7b333ee71848e478c2a5765fc1ec5cde17d63c6cc0fdd3e16e040d022cb18f850d8fad
+/+NixOS generations
+//Generation 64
 # ...
 # NixOS boot entries end here
 ```
 
-The switch process then commits the config file hash directly into the Limine
-bootloader executable (`/boot/EFI/limine/BOOTX64.EFI`) using
-`limine enroll-config /boot/EFI/limine/BOOTX64.EFI <config-hash>`.
+The switch script then embeds the BLAKE2b hash of `/boot/limine/limine.conf`
+directly into the Limine EFI binary (`/boot/EFI/limine/BOOTX64.EFI`) with
+`limine enroll-config /boot/EFI/limine/BOOTX64.EFI <config-hash>`, and signs
+the updated binary with `sbctl sign /boot/EFI/limine/BOOTX64.EFI`.
 
-Finally, it re-signs the updated bootloader with
-`sbctl sign /boot/EFI/limine/BOOTX64.EFI`.
+On reboot, the full chain of trust is verified step by step:
 
-When we reboot next, our machine's BIOS will finally accept the bootloader, as
-it's signed with our trusted key pair.
+1. UEFI firmware verifies the signature on `BOOTX64.EFI` against our enrolled
+   keys.
+2. Limine verifies `/boot/limine/limine.conf` against the BLAKE2b hash embedded
+   in `BOOTX64.EFI`.
+3. Limine verifies the kernel and initrd against the BLAKE2b hashes in
+   `limine.conf` and panics on any mismatch.
 
 
-## Backup initial state
+## Back up initial state
 
-Before we get started, let's backup the existing enrolled keys in our BIOS:
+Before we get started, let's back up the existing enrolled keys from the UEFI
+firmware:
 
 ```bash
 $ nix-shell -p sbctl
@@ -90,29 +87,30 @@ DB:
   Microsoft RSA Devices Root CA 2021
   Microsoft RSA Devices Root CA 2021
 
-$ sbctl export-enrolled-keys --debug --disable-landlock --format=esl --dir ~/bak/sbctl-enrolled-keys
+# `--disable-landlock` was needed as a workaround at the time and may no longer
+# be required.
+$ sbctl export-enrolled-keys --disable-landlock --format=esl --dir ~/bak/sbctl-enrolled-keys
 ```
 
 
-## Create keys and enroll
+## Create and enroll keys
 
-Reboot and enter the system BIOS menu.
+Reboot into the system BIOS menu. Under `Boot/Secure Boot/Key Management`,
+select "Clear Secure Boot keys" to remove all enrolled public keys and put the
+firmware into Setup Mode so `sbctl` can enroll our own keys.
 
-- Under `Boot/Secure Boot/Key Management`, hit "Clear secure boot keys". This
-  will remove all registered trusted pubkeys and reset the system into secure
-  boot "Setup Mode" so that we can enroll our own keys using `sbctl`.
-
-After booting back into NixOS:
+After booting back into NixOS, enter `nix-shell -p sbctl` if `sbctl` is not yet
+installed, then create and enroll the keys:
 
 ```bash
-# "Setup Mode" should now be enabled
+# Setup Mode should now be enabled
 $ sbctl status
 Installed:      ✗ sbctl is not installed
 Setup Mode:     ✗ Enabled
 Secure Boot:    ✗ Disabled
 Vendor Keys:    none
 
-# Generate our new secure boot owner keys
+# Generate our new Secure Boot owner keys
 $ sudo sbctl create-keys
 Created Owner UUID a25cef84-1bfa-4793-be37-e72e23e4df27
 Secure boot keys created!
@@ -131,15 +129,14 @@ $ ls -T /var/lib/sbctl
         ├── PK.key
         └── PK.pem
 
-# Since my TPM2 doesn't appear to have an event log, verify that there are no
-# important Option ROMs that need us to install the Microsoft CA:
+# Our TPM2 has no event log, so check for PCI Option ROMs that might require
+# trusting the Microsoft CA:
 $ fd ^rom$ /sys/devices --exec bash -c 'echo "{}: $(lspci -s "$(basename "$(dirname {})")")"'
 /sys/devices/pci0000:00/0000:00:01.0/0000:01:00.0/rom: 01:00.0 VGA compatible controller: NVIDIA Corporation GP102 [GeForce GTX 1080 Ti] (rev a1)
 
-# Enroll our new keys.
-#
-# If you have important Option ROMs, you may need to trust the Microsoft CA
-# (with --microsoft) or use the experimental --tpm-eventlog option.
+# Enroll our new keys. On phlipdesk, the GTX 1080 Ti Option ROM works without
+# the Microsoft CA, so we enroll without `--microsoft`. On other hardware with
+# signed Option ROMs, pass `--microsoft` or `--tpm-eventlog`.
 $ sudo sbctl enroll-keys --yes-this-might-brick-my-machine
 [sudo: authenticate] Password:
 Enrolling keys to EFI variables... ✓
@@ -149,23 +146,27 @@ Enrolled keys to the EFI variables!
 
 ## Enable Secure Boot
 
-Enable the Limine bootloader with secure boot in our NixOS config:
+Enable Limine with Secure Boot and install `sbctl` in our NixOS config:
 
 ```nix
+{ pkgs, ... }:
 {
   boot.loader = {
     limine = {
       enable = true;
+      enableNg = true;
       efiSupport = true;
       secureBoot.enable = true;
     };
     efi.canTouchEfiVariables = true;
   };
+
+  environment.systemPackages = [ pkgs.sbctl ];
 }
 ```
 
 ```bash
-# Switch to the new config. Signing should happen automatically.
+# Switch to the new config. Enrollment and signing happen automatically.
 $ nixos-rebuild switch
 # ...
 Config file BLAKE2B successfully enrolled.
@@ -173,7 +174,9 @@ signing limine...
 ✓ Signed /boot/efi/limine/BOOTX64.EFI
 # ...
 
-# limine should now be signed
+# Verify that Limine is signed. Limine checks kernels against `limine.conf`
+# hashes, so unsigned kernels here are expected. Any leftover `systemd-boot` or
+# fallback `BOOTX64.EFI` binaries are unused.
 $ sudo sbctl verify
 Verifying file database and EFI images in /boot...
 ✗ /boot/EFI/BOOT/BOOTX64.EFI is not signed
@@ -184,15 +187,13 @@ Verifying file database and EFI images in /boot...
 # ...
 ```
 
-Reboot again into the BIOS and fully enable Secure Boot:
+Reboot into the BIOS menu and enable Secure Boot:
 
-- Change `Boot/Secure Boot/Boot/OS Type` from "Other" to "Windows UEFI".
+- Change `Boot/Secure Boot/OS Type` from "Other" to "Windows UEFI".
+- Disable `Boot/CSM (Compatibility Support Module)`.
+- Set a BIOS password so an attacker cannot disable Secure Boot.
 
-- Disable any `Boot/Secure Boot/CSM (Compatibility Support Module)` option.
-
-- Set a BIOS password, so an attacker can't just unset Secure Boot.
-
-Once you're back in NixOS, `sbctl` should be happy:
+Once back in NixOS, confirm Secure Boot is active:
 
 ```bash
 $ sudo sbctl status
