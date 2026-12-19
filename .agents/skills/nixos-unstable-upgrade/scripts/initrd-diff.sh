@@ -15,7 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/diff-lib.sh"
 # remote machines.
 #
 # Compares:
-# - file list (names only; kernel module sizes churn on every rebuild)
+# - file names and symlink targets (kernel module sizes churn on rebuild)
 # - contents of small text files (units, udev rules, generated config)
 #
 # Store hashes and package versions are masked so only real changes remain.
@@ -35,7 +35,7 @@ mask_sed=(
   -E
   -e 's|/nix/store/[a-z0-9]{32}-|<store>/|g'
   -e 's|(<store>/[A-Za-z_+.][A-Za-z0-9_+.]*(-[A-Za-z_+.][A-Za-z0-9_+.]*)*)-[0-9][A-Za-z0-9_+.-]*|\1|g'
-  -e 's|(/lib/modules/)[0-9][A-Za-z0-9_+.-]*|\1<kernel>|g'
+  -e 's|([ /]lib/modules/)[0-9][A-Za-z0-9_+.-]*|\1<kernel>|g'
 )
 
 tmp=$(mktemp -d)
@@ -80,8 +80,13 @@ dump() {
   local -A text_keys=()
 
   mkdir -p "$out/text"
-  (cd "$root" && find . \( -type f -o -type l \) -printf '/%P\n') |
-    sed "${mask_sed[@]}" | sort >"$out/files.list"
+
+  # A boot path can move without changing its name. Read links verbatim
+  # since absolute targets belong to the guest filesystem.
+  (
+    cd "$root"
+    find . -type f -printf '/%P\n' -o -type l -printf '/%P -> %l\n'
+  ) | sed "${mask_sed[@]}" | sort >"$out/files.list"
 
   while IFS= read -r -d '' rel; do
     key=$(sed "${mask_sed[@]}" <<<"/$rel")

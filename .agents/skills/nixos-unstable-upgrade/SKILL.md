@@ -242,8 +242,8 @@ nix shell -f . pkgs.cpio pkgs.zstd pkgs.xz pkgs.gzip --command \
   line each. ~30s per machine; run it in the background.
   Colliding masked names (e.g. per-cert `acme-postrun`) retain every
   distinct masked file, sorted by content.
-- `initrd-diff.sh`: initrd file list (added/removed) and small text file
-  contents (initrd units, udev rules, generated config), masked. Run it
+- `initrd-diff.sh`: masked file names, symlink targets and small text files
+  (initrd units, udev rules, generated config). Run it
   whenever `diff-closures` shows `initrd-linux` changed. Kernel module
   sizes and version-only module directory changes are ignored; they churn
   on every kernel rebuild. Colliding masked names retain every distinct
@@ -268,6 +268,12 @@ nix shell -f . pkgs.cpio pkgs.zstd pkgs.xz pkgs.gzip --command \
   including intervening patch releases; fixes already in OLD are not new
   upgrade benefits. Source changelogs:
   `nix build -f "$np" <pkg>.src`, or GitHub releases.
+  - Prioritize hazards on the OLD -> NEW path. Flag breaking API changes
+    and changes to on-disk DB schemas, state formats, and indexes. If there
+    is reason to believe that there may be a breaking change, then check
+    whether NEW can read existing data and whether we need a manual migration.
+  - Briefly flag downgrade or rollback warnings in upstream changelogs.
+    Skip rollback research and downgrade tests unless requested.
 - Metrics exporter bumps (`node_exporter`, ...): dashboards and alert rules
   depend on metric names. Run old and new binaries side by side on spare
   ports, then diff the `/metrics` series names and label sets. Grep
@@ -275,8 +281,9 @@ nix shell -f . pkgs.cpio pkgs.zstd pkgs.xz pkgs.gzip --command \
 
 ### 1f. Classify
 
-- **Breaking**: eval/build failure, removed option/package we use, behavior
-  change needing a config change or decision.
+- **Breaking**: eval/build failure, removed option/package we use, API
+  changes that break callers, incompatible on-disk state, behavior changes
+  needing a config change or decision.
 - **Runtime risk**: stateful migrations not covered by VM tests (ACME state,
   DB majors), boot-critical bumps (sauna is remote: bootloader, kernel,
   initrd), security posture changes (firewall, hardening), anything needing
@@ -356,9 +363,9 @@ npins update nixbot niks3 disko
 ```
 
 - Review each range (`/compare/<old>...<new>`) against
-  `nixos/mods/nixbot-ci.nix`. Watch for new module defaults, and nixbot DB
-  migrations (`nixbot/nixbot/migrations/`): a `DROP` blocks rollback ->
-  Runtime risk.
+  `nixos/mods/nixbot-ci.nix`. Check new module defaults and nixbot DB
+  migrations (`nixbot/nixbot/migrations/`). Flag data loss, blocking
+  schema changes and manual steps required on upgrade.
 - Build `phlipPkgsNixos.{nixbot,nixbot-eval-jobs,niks3}` and
   `nixosTests.nixbot`. Rebase local patches (`nixos/pkgs/{nixbot,niks3,...}`)
   whose hunks fail; drop upstreamed ones. On a failed hunk, re-check the
