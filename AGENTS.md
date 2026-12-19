@@ -75,7 +75,6 @@
     init at 0.13.4`.
 - commits should rarely add a commit message body, unless the change is complex
   or non-obvious.
-- commits MUST ABSOLUTELY NEVER add "Co-Authored-By: " trailers.
 - changes MUST fit coherently in the codebase. avoid unnecessary vendoring.
 - almost always avoid single-character variable names.
 
@@ -102,33 +101,6 @@
 - write direct statements/fragments. avoid overusing colon-delimited lead-ins
   (`Lead in idea: adjacent sentence`).
 
-
-## git workflow
-
-- structure changes and commits for reviewability. prefer small, focused
-  commits that are easy to review. bulk changes, code movement, and refactors
-  should be split out from primary changes into their own commit(s) for faster
-  human review.
-- refactor until the change is easy, then make the easy change.
-- schedule pre-factors, renames, and code motion early in the commit stack.
-- work through changes step-by-step. break down the problem into parts that can
-  be tackled independently.
-- create clean, atomic, readable, and easily-reviewable commits. after I review
-  your work, structure new changes as either new commits or fixups into your
-  prior commits to maintain a clear linear history. don't rebase or autosquash
-  your changes unless asked.
-- aim for maintainability, clarity, and elegance first.
-- when I ask you to "restack", I mean for you to rebuild the current messy
-  commit stack as if we had built it in its correct and final form from the
-  beginning.
-
-## workflow
-
-- use the gitignored `tmp/` dir in the repo root for all temporary notes,
-  plans, scratch work, etc.
-- if you need to explore a codebase on github, DO IT ON-DISK. DONT HIT GITHUB
-  APIs. `git clone --filter=blob:none` it to `~/dev/<repo>` (if not exists),
-  create a new worktree in `tmp/` at your desired commit, and explore there.
 
 ## nixos
 
@@ -283,27 +255,6 @@ to find store paths for our pinned `npins` nix inputs, use e.g.,
   glue code.
 - mirror existing spec style. top-level file comment, short helper comments,
   `local eq = assert.are.same`, and `describe()` / `it()` structure.
-
-
-## PRs
-
-create PRs using `gh`:
-
-```bash
-$ gh pr create --repo phlip9/dotfiles --title "..." --reviewer phlip9 \
-  --body-file <(cat << 'EOF'
-...
-EOF
-)
-```
-
-- you may only create branches/PRs off `agent/**` branches.
-- always use `--body-file` over `--body`.
-- always request review from `phlip9`.
-- never put raw markdown text in shell commands.
-- only use e.g. #5 in PR title or body if referring to another PR.
-- if the PR already exists and body needs updating, use: `gh pr edit --repo
-  phlip9/dotfiles <pr-number> --body-file <(...)`.
 
 
 ## terraform and cloud infra

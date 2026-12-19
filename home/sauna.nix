@@ -20,6 +20,7 @@ in
   imports = [
     ./mods/core.nix
 
+    ./mods/agents.nix
     # ./mods/alacritty.nix
     ./mods/bash.nix
     # ./mods/ctags.nix
