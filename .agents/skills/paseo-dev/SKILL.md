@@ -156,10 +156,11 @@ Never edit upstream test files: every edit is a rebase conflict on the
 next upgrade.
 
 - Upstream test conflicts w/ our patch: add it to
-  `nixos/pkgs/paseo/tests/ignored.json` (`{patch, file, test, reason}`; omit
-  `test` to drop a whole file whose suite is all disabled-feature tests).
+  `nixos/pkgs/paseo/tests/ignored.json`. Group exact `tests` by `patch`, `file`
+  and `reason`. Use `"wholeFile": true` only for suites entirely dedicated
+  to a disabled feature.
   `paseo-dev` runs vitest through a generated, git-excluded wrapper config
-  that excludes/skips these. `test` is the full name: describe titles +
+  that excludes/skips these. Each test name includes describe titles +
   test title joined w/ ` > ` (it.each: each expanded title). A run fails
   if an entry matches no test or several, its file is gone, or its patch
   isn't active in `default.nix`, so stale entries surface on upgrades.
@@ -322,9 +323,9 @@ $P e2e e2e/browser/agent-<slug>.spec.ts
   packaged web UI. The harness still starts its own isolated daemon.
 
   ```bash
-  web=tmp/paseo-build/result/lib/paseo/packages/server/dist/server/web-ui
+  web=$(nix build -f . paseo.webUi --no-link --print-out-paths)
   rg -l '<testID>' "$web/_expo/static/js/web" -g '*.js'
-  E2E_WEB_DIST_DIR="$PWD/$web" $P e2e e2e/browser/agent-<slug>.spec.ts
+  E2E_WEB_DIST_DIR="$web" $P e2e e2e/browser/agent-<slug>.spec.ts
   ```
 
 ## Improve this skill

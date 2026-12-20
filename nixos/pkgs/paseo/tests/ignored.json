@@ -2,314 +2,170 @@
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/daemon-executions.test.ts",
-    "reason": "Hub is disabled"
+    "reason": "Hub is disabled",
+    "wholeFile": true
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/execution-session.websocket.test.ts",
-    "reason": "Hub is disabled"
+    "reason": "Hub is disabled",
+    "wholeFile": true
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/hub-cli-contract.test.ts",
-    "reason": "Hub is disabled"
+    "reason": "Hub is disabled",
+    "wholeFile": true
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/relationship-controller.test.ts",
-    "reason": "Hub is disabled"
+    "reason": "Hub is disabled",
+    "wholeFile": true
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/bootstrap.smoke.test.ts",
-    "test": "paseo daemon bootstrap > relay config changes during Hub enrollment reach the live runtime",
-    "reason": "Hub is disabled; startup never enrolls"
+    "reason": "Hub is disabled; startup never enrolls",
+    "tests": [
+      "paseo daemon bootstrap > relay config changes during Hub enrollment reach the live runtime"
+    ]
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/websocket-server.relay-reconnect.test.ts",
-    "test": "relay external socket reconnect behavior > closes only a hello socket when post-admission setup throws",
-    "reason": "external sockets w/ a pre-delivered hello are rejected"
+    "reason": "external sockets w/ a pre-delivered hello are rejected",
+    "tests": [
+      "relay external socket reconnect behavior > closes only a hello socket when post-admission setup throws"
+    ]
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/websocket-server.relay-reconnect.test.ts",
-    "test": "relay external socket reconnect behavior > isolates resumable sessions by principal while sharing hello bootstrap",
-    "reason": "hub sockets are rejected"
+    "reason": "hub sockets are rejected",
+    "tests": [
+      "relay external socket reconnect behavior > isolates resumable sessions by principal while sharing hello bootstrap"
+    ]
   },
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/relationship-remote.test.ts",
-    "test": "daemon Hub enrollment HTTP POST payload and persisted state omit the raw pairing public key",
-    "reason": "Hub is disabled, so connectHub rejects before enrollment"
+    "reason": "Hub is disabled, so connectHub rejects before enrollment",
+    "tests": [
+      "daemon Hub enrollment HTTP POST payload and persisted state omit the raw pairing public key"
+    ]
   },
   {
     "patch": "paseo-disable-plugin-installs",
     "file": "packages/server/src/server/plugins/managed-source.test.ts",
-    "reason": "managed plugin installs are disabled"
+    "reason": "managed plugin installs are disabled",
+    "wholeFile": true
   },
   {
     "patch": "paseo-disable-plugin-installs",
     "file": "packages/server/src/server/plugins/builtin/index.test.ts",
-    "test": "directory, Git, and npm installs reject a reserved ID",
-    "reason": "managed plugin installs are disabled"
+    "reason": "managed plugin installs are disabled",
+    "tests": [
+      "directory, Git, and npm installs reject a reserved ID"
+    ]
   },
   {
     "patch": "paseo-disable-plugin-installs",
     "file": "packages/server/src/server/plugins/requirements.test.ts",
-    "test": "rejects Git install and update before build commands, preserving the running revision",
-    "reason": "managed plugin installs are disabled"
+    "reason": "managed plugin installs are disabled",
+    "tests": [
+      "rejects Git install and update before build commands, preserving the running revision"
+    ]
   },
   {
     "patch": "paseo-disable-plugin-installs",
     "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > activates an update when the enabled plugin previously failed to start",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > failed update recovery with restoration failure=false > cleans the failed update and preserves the prior installation",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > failed update recovery with restoration failure=true > cleans the failed update and preserves the prior installation",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > a Git update whose build command fails > keeps the running commit when a Git update build command fails",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "npm plugin installation > preserves dependencies and metadata, and reloads without npm",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService registry source resolution > resolves a bare registry id even when a matching directory exists in the daemon cwd",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > runs Git build commands in staging before validation and activation on install and update",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > legacy Git migration > updates the shipped legacy Git layout with enabled=false",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService > legacy Git migration > updates the shipped legacy Git layout with enabled=true",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "npm plugin installation > applies reviewed npm updates and downgrades",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "npm plugin installation > prepares npm plugins and cleans up rejected installations",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService required plugin concurrency > restores the prior revision when a concurrent disable fails to save during update",
-    "reason": "managed plugin installs are disabled"
-  },
-  {
-    "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.test.ts",
-    "test": "PluginService required plugin concurrency > triggers fail-closed shutdown when both disable save and restore fail during update",
-    "reason": "managed plugin installs are disabled"
+    "reason": "managed plugin installs are disabled",
+    "tests": [
+      "PluginService > activates an update when the enabled plugin previously failed to start",
+      "PluginService > failed update recovery with restoration failure=false > cleans the failed update and preserves the prior installation",
+      "PluginService > failed update recovery with restoration failure=true > cleans the failed update and preserves the prior installation",
+      "PluginService > a Git update whose build command fails > keeps the running commit when a Git update build command fails",
+      "npm plugin installation > preserves dependencies and metadata, and reloads without npm",
+      "PluginService registry source resolution > resolves a bare registry id even when a matching directory exists in the daemon cwd",
+      "PluginService > runs Git build commands in staging before validation and activation on install and update",
+      "PluginService > legacy Git migration > updates the shipped legacy Git layout with enabled=false",
+      "PluginService > legacy Git migration > updates the shipped legacy Git layout with enabled=true",
+      "npm plugin installation > applies reviewed npm updates and downgrades",
+      "npm plugin installation > prepares npm plugins and cleans up rejected installations",
+      "PluginService required plugin concurrency > restores the prior revision when a concurrent disable fails to save during update",
+      "PluginService required plugin concurrency > triggers fail-closed shutdown when both disable save and restore fail during update"
+    ]
   },
   {
     "patch": "paseo-diff-context",
     "file": "packages/server/src/utils/checkout-git.test.ts",
-    "test": "checkout git utilities > keeps small tracked files displayable when another tracked file has a massive diff",
-    "reason": "asserts the exact diff args, which now include --unified=15"
+    "reason": "asserts the exact diff args, which now include --unified=15",
+    "tests": [
+      "checkout git utilities > keeps small tracked files displayable when another tracked file has a massive diff"
+    ]
   },
   {
     "patch": "paseo-diff-context",
     "file": "packages/server/src/server/diff/subscriptions.test.ts",
-    "test": "main checkout observes worktree configuration and shared attributes",
-    "reason": "asserts diff.context config changes hunk context length, which --unified=15 overrides"
-  },
-  {
-    "patch": "paseo-diff-context",
-    "file": "packages/server/src/server/diff/subscriptions.test.ts",
-    "test": "linked checkout observes worktree configuration and shared attributes",
-    "reason": "asserts diff.context config changes hunk context length, which --unified=15 overrides"
+    "reason": "asserts diff.context config changes hunk context length, which --unified=15 overrides",
+    "tests": [
+      "main checkout observes worktree configuration and shared attributes",
+      "linked checkout observes worktree configuration and shared attributes"
+    ]
   },
   {
     "patch": "paseo-disable-provider-updates",
     "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider installation > returns a 'plugin' provider's available versions unchanged",
-    "reason": "provider update checks are disabled"
+    "reason": "provider update checks are disabled",
+    "tests": [
+      "provider installation > returns a 'plugin' provider's available versions unchanged",
+      "provider installation > returns a 'built-in' provider's available versions unchanged",
+      "provider installation > reports an inconclusive check when the provider 'returns unknown'",
+      "provider installation > reports an inconclusive check when the provider 'throws'",
+      "provider installation > reports an inconclusive check when the provider 'breaks the contract'",
+      "provider installation > availability, discovery and the installed version never wait on an update check",
+      "ProviderInstallations > shares concurrent update checks, holds an answer for the long cache, and refresh asks again",
+      "ProviderInstallations > retries an inconclusive update check after the short cache",
+      "ProviderInstallations > an update check asks with the version the inspection reported, inspecting once",
+      "ProviderInstallations > asks for updates again once the installed version changes",
+      "ProviderInstallations > an update check reports a missing or unreadable installation without asking",
+      "ProviderInstallations > a provider without inspect is asked with no installed version",
+      "ProviderInstallations > aborts a slow update check and reports it as an error"
+    ]
   },
   {
     "patch": "paseo-disable-provider-updates",
     "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider installation > returns a 'built-in' provider's available versions unchanged",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider installation > reports an inconclusive check when the provider 'returns unknown'",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider installation > reports an inconclusive check when the provider 'throws'",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider installation > reports an inconclusive check when the provider 'breaks the contract'",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider installation > availability, discovery and the installed version never wait on an update check",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > shares concurrent update checks, holds an answer for the long cache, and refresh asks again",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > retries an inconclusive update check after the short cache",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > an update check asks with the version the inspection reported, inspecting once",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > asks for updates again once the installed version changes",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > an update check reports a missing or unreadable installation without asking",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > a provider without inspect is asked with no installed version",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "ProviderInstallations > aborts a slow update check and reports it as an error",
-    "reason": "provider update checks are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > passes output and the success message through unchanged, in order",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > reports a failure with the provider's message and keeps its output",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > turns a throw into a failure with its message and keeps earlier output",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > a refresh drops a failed update and keeps a running one",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > tells observers when a refresh drops a failed update",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > a second request while an update runs joins it instead of starting another",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > after success the next read asks the provider again and discovery refreshes",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > a failed refresh after success still reports success; a failure keeps the caches",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > retains the most recent output within the limit and marks the drop",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > advertises the update only when the provider declares one",
-    "reason": "provider self-updates are disabled"
-  },
-  {
-    "patch": "paseo-disable-provider-updates",
-    "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
-    "test": "provider updates > close aborts a running update, which settles with the provider's answer",
-    "reason": "provider self-updates are disabled"
+    "reason": "provider self-updates are disabled",
+    "tests": [
+      "provider updates > passes output and the success message through unchanged, in order",
+      "provider updates > reports a failure with the provider's message and keeps its output",
+      "provider updates > turns a throw into a failure with its message and keeps earlier output",
+      "provider updates > a refresh drops a failed update and keeps a running one",
+      "provider updates > tells observers when a refresh drops a failed update",
+      "provider updates > a second request while an update runs joins it instead of starting another",
+      "provider updates > after success the next read asks the provider again and discovery refreshes",
+      "provider updates > a failed refresh after success still reports success; a failure keeps the caches",
+      "provider updates > retains the most recent output within the limit and marks the drop",
+      "provider updates > advertises the update only when the provider declares one",
+      "provider updates > close aborts a running update, which settles with the provider's answer"
+    ]
   },
   {
     "patch": "paseo-disable-sharing",
     "file": "packages/server/src/server/bootstrap.smoke.test.ts",
-    "test": "paseo daemon bootstrap > pushes live script_status_update on workspace service tunnel transitions and closes tunnels on archive",
-    "reason": "requires public workspace service tunnels"
+    "reason": "requires public workspace service tunnels",
+    "tests": [
+      "paseo daemon bootstrap > pushes live script_status_update on workspace service tunnel transitions and closes tunnels on archive"
+    ]
   },
   {
     "patch": "paseo-disable-sharing",
     "file": "packages/server/src/server/websocket-server.daemon-password.test.ts",
-    "test": "live daemon password management and session eviction > sets, changes, and removes password live with targeted eviction, tunnel revocation, HTTP/MCP enforcement, and IPC recovery",
-    "reason": "requires successful ticket issuance and two live tunnels before password changes"
+    "reason": "requires successful ticket issuance and two live tunnels before password changes",
+    "tests": [
+      "live daemon password management and session eviction > sets, changes, and removes password live with targeted eviction, tunnel revocation, HTTP/MCP enforcement, and IPC recovery"
+    ]
   }
 ]
