@@ -1,15 +1,15 @@
 diff --git a/packages/server/src/server/hub/hub-disabled.test.ts b/packages/server/src/server/hub/hub-disabled.test.ts
 new file mode 100644
-index 000000000..b75a77580
+index 000000000..47c34cda4
 --- /dev/null
 +++ b/packages/server/src/server/hub/hub-disabled.test.ts
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,104 @@
 +// paseo-disable-hub: the daemon never talks to a hosted Hub. A stale pending
 +// relationship doesn't enroll or dial out at startup, and clients can't
 +// create a new one.
-+import os from "node:os";
 +import path from "node:path";
-+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
++import { mkdir, writeFile } from "node:fs/promises";
++import { createTempDir } from "../../test-utils/temp-dir.js";
 +import pino from "pino";
 +import { expect, test } from "vitest";
 +import { createPaseoDaemon, type PaseoDaemonConfig } from "../bootstrap.js";
@@ -59,11 +59,9 @@ index 000000000..b75a77580
 +}
 +
 +test("a stale Hub relationship never dials out and Hub management is unavailable", async () => {
-+  const root = await mkdtemp(path.join(os.tmpdir(), "paseo-hub-disabled-"));
++  const root = await createTempDir("paseo-hub-disabled-");
 +  const paseoHome = path.join(root, ".paseo");
-+  const staticDir = path.join(root, "static");
 +  await mkdir(paseoHome, { recursive: true });
-+  await mkdir(staticDir, { recursive: true });
 +  await writeFile(
 +    path.join(paseoHome, "hub-relationship.json"),
 +    `${JSON.stringify(PENDING_RELATIONSHIP)}\n`,
@@ -76,7 +74,6 @@ index 000000000..b75a77580
 +    corsAllowedOrigins: [],
 +    hostnames: true,
 +    mcpEnabled: false,
-+    staticDir,
 +    mcpDebug: false,
 +    agentClients: createTestAgentClients(),
 +    agentStoragePath: path.join(paseoHome, "agents"),
@@ -109,6 +106,5 @@ index 000000000..b75a77580
 +  } finally {
 +    await client?.close().catch(() => undefined);
 +    await daemon.stop().catch(() => undefined);
-+    await rm(root, { recursive: true, force: true });
 +  }
 +});

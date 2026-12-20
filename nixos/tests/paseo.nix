@@ -167,6 +167,8 @@
           assert.equal(authed.status, 200);
           const statusBody = await authed.json();
           assert.equal(statusBody.status, "server_info");
+          assert.equal(statusBody.passwordConfigured, true);
+          assert.equal(statusBody.passwordManagedByEnv, true);
 
           // Only the env-provided web UI origin may make CORS requests.
           assert.equal(badCors.status, 200);
@@ -262,6 +264,23 @@
           ]);
         }
 
+        // File auth must survive config reloads and live password edits.
+        async function assertManagedPassword(client) {
+          await client.reloadDaemonConfig();
+          for (const password of [null, "changed-password"]) {
+            await assert.rejects(
+              () => client.setDaemonPassword({
+                currentPassword: PASSWORD, password,
+              }),
+              { code: "managed_by_env" },
+            );
+          }
+          const resp = await fetch(`''${DAEMON_HTTP}/api/status`, {
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(resp.status, 401);
+        }
+
         async function assertProviderUpdatesDisabled(client) {
           const [inspect, check, update] = await Promise.all([
             client.inspectProviderInstallation("claude"),
@@ -348,6 +367,7 @@
         async function runWsChecks() {
           const client = await connectDirect();
           try {
+            await assertManagedPassword(client);
             const pairing = await client.getDaemonPairingOffer();
             assert.equal(pairing.relayEnabled, true);
             assert.ok(
@@ -371,6 +391,10 @@
             ).then(() => assertCliRelayAuth(pairing.url));
 
             await Promise.all([
+              assert.rejects(
+                () => client.getHubStatus(),
+                /Hub relationship management is unavailable/,
+              ),
               assertBuiltinsLoaded(client),
               assertPluginInstallsDisabled(client),
               assertProviderUpdatesDisabled(client),
@@ -396,18 +420,12 @@
       '';
 
       # Pre-existing, UI-managed config.json, like sauna's. Includes stale
-      # values that conflict w/ declarative policy: an enabled service proxy,
-      # upstream's default app.paseo.sh CORS origin, and enabled plugins.
+      # CORS and plugin settings that conflict w/ our policy.
       seedConfig = pkgs.writeText "paseo-seed-config.json" (
         builtins.toJSON {
           version = 1;
           daemon = {
             cors.allowedOrigins = [ "https://app.paseo.sh" ];
-            serviceProxy = {
-              enabled = true;
-              listen = "[::1]:6768";
-              publicBaseUrl = "http://services.test";
-            };
           };
           pluginsEnabled = true;
           agents.providers = {
@@ -613,7 +631,6 @@
             assert (
                 cfg["agents"]["providers"]["env-probe"]["label"] == "Env probe"
             ), cfg
-            assert cfg["daemon"]["serviceProxy"]["enabled"] is True, cfg
 
             # Wait until `bash -lc` sources profile and execs paseo-server.
             def read_daemon_env() -> dict[str, str] | None:
@@ -634,9 +651,6 @@
                 daemon_env.get("PASEO_PASSWORD_FILE") == PASSWORD_FILE
             ), daemon_env
             assert daemon_env.get("PASEO_RELAY_ENABLED") == "true", daemon_env
-            assert (
-                daemon_env.get("PASEO_SERVICE_PROXY_ENABLED") == "false"
-            ), daemon_env
             assert "PASEO_PASSWORD" not in daemon_env, daemon_env
             assert_session_env(daemon_env, expected_env, "paseo.service")
 
@@ -653,13 +667,15 @@
             # cold start; the probe waits for /api/health and WS readiness.
             machine.succeed("paseo-rpc-probe", timeout=UP_TIMEOUT)
 
+            # Local CLI gets passwordless owner access via private IPC.
+            owner_dir = f"{runtime_dir}/paseo"
+            perms = machine.succeed(
+                f"stat -c %a:%U {owner_dir} {owner_dir}/owner-*.sock",
+                timeout=CMD_TIMEOUT,
+            )
+            assert perms.splitlines() == ["700:testuser", "600:testuser"], perms
+
             ss_out = machine.succeed("ss -Hltnp", timeout=CMD_TIMEOUT)
-            all_ports = {
-                int(line.split()[3].rpartition(":")[2])
-                for line in ss_out.splitlines()
-            }
-            # Service proxy stays disabled across all addresses (v4 and v6).
-            assert 6768 not in all_ports, (all_ports, ss_out)
             daemon_addrs = [
                 line.split()[3]
                 for line in ss_out.splitlines()

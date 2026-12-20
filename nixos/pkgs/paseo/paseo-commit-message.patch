@@ -118,10 +118,10 @@ index 000000000..55af3741b
 +  },
 +}));
 diff --git a/packages/app/src/git/diff-document/surface.native.tsx b/packages/app/src/git/diff-document/surface.native.tsx
-index 00a47437c..4622be106 100644
+index f693c2a36..960299257 100644
 --- a/packages/app/src/git/diff-document/surface.native.tsx
 +++ b/packages/app/src/git/diff-document/surface.native.tsx
-@@ -269,7 +269,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -315,7 +315,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
      }),
      [contentInsetBottom, model.height, viewport.height],
    );
@@ -130,7 +130,7 @@ index 00a47437c..4622be106 100644
      <View style={[styles.root, { backgroundColor: props.palette.surface }]} onLayout={layout}>
        <AnimatedScrollView
          ref={scrollRef}
-@@ -318,6 +318,16 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -364,6 +364,16 @@ export function DiffSurface(props: DiffSurfaceProps) {
        </AnimatedScrollView>
      </View>
    );
@@ -148,51 +148,67 @@ index 00a47437c..4622be106 100644
  
  function NativeCanvasSlabLayer({
 diff --git a/packages/app/src/git/diff-document/surface.web.tsx b/packages/app/src/git/diff-document/surface.web.tsx
-index e4247636b..526db8cb8 100644
+index 8ad1d9a2b..53595cb9a 100644
 --- a/packages/app/src/git/diff-document/surface.web.tsx
 +++ b/packages/app/src/git/diff-document/surface.web.tsx
-@@ -104,7 +104,15 @@ export function DiffSurface(props: DiffSurfaceProps) {
-   const modelRef = useRef<ReturnType<typeof buildDiffDocumentModel> | null>(null);
-   const previousModelRef = useRef<ReturnType<typeof buildDiffDocumentModel> | null>(null);
-   const consumedFocusRef = useRef<string | null>(null);
-+  // Document scroll offset (scroll container offset minus `leadingContent`),
-+  // clamped at 0 for windowing and sticky headers.
-   const scrollTopRef = useRef(0);
+@@ -110,6 +110,12 @@ export function DiffSurface(props: DiffSurfaceProps) {
+     readPendingVerticalRestore(props.scrollStateRef),
+   );
+   const horizontalOffsetsRef = useRef(readInitialHorizontalOffsets(props.scrollStateRef));
 +  const leadingRef = useRef<HTMLDivElement>(null);
 +  // Measured `leadingContent` height; document y = scroll y - this.
 +  const leadingHeightRef = useRef(0);
 +  const [leadingHeight, setLeadingHeight] = useState(0);
 +  // Latest `handleVerticalScroll`, for the `leadingContent` resize observer.
 +  const handleVerticalScrollRef = useRef<((scrollElement: HTMLDivElement) => void) | null>(null);
-   const horizontalOffsetsRef = useRef(new Map<string, number>());
    const selectionRef = useRef<DiffSelection | null>(null);
+   const suppressNextTouchEndClickRef = useRef(false);
    const dragRef = useRef<{
-@@ -451,10 +459,13 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -458,21 +464,24 @@ export function DiffSurface(props: DiffSurfaceProps) {
    useLayoutEffect(() => {
      const previous = previousModelRef.current;
      const scroll = scrollRef.current;
--    if (previous && scroll && previous !== model) {
++    // Save container offsets across remounts, but anchor in diff coordinates.
++    const inset = leadingRef.current?.offsetHeight ?? 0;
++    const documentTop = scroll ? scroll.scrollTop - inset : -1;
+     const pendingRestore = pendingScrollRestoreRef.current;
+     if (pendingRestore !== null && scroll && model.height > 0 && viewport.width > 0) {
+       const target = Math.min(
+         pendingRestore,
+-        maxDiffScrollTop(model.height, viewport.height, contentInsetBottom),
++        maxDiffScrollTop(model.height + inset, viewport.height, contentInsetBottom),
+       );
+       scroll.scrollTop = target;
+-      scrollTopRef.current = scroll.scrollTop;
++      scrollTopRef.current = Math.max(0, scroll.scrollTop - inset);
+       if (externalScrollStateRef) externalScrollStateRef.current.verticalOffset = scroll.scrollTop;
+       pendingScrollRestoreRef.current = null;
+-    } else if (previous && scroll && previous !== model) {
 -      const nextScrollTop = resolveRelayoutScrollTop(previous, model, scroll.scrollTop);
-+    // Only anchor once scrolled into the diff; above it, `leadingContent`
-+    // stays put and the first file can't move.
-+    const documentTop = scroll ? scroll.scrollTop - leadingHeightRef.current : -1;
-+    if (previous && scroll && previous !== model && documentTop >= 0) {
++    } else if (previous && scroll && previous !== model && documentTop >= 0) {
 +      const nextScrollTop = resolveRelayoutScrollTop(previous, model, documentTop);
        scrollTopRef.current = nextScrollTop;
 -      scroll.scrollTop = nextScrollTop;
-+      scroll.scrollTop = nextScrollTop + leadingHeightRef.current;
+-      if (externalScrollStateRef) externalScrollStateRef.current.verticalOffset = nextScrollTop;
++      scroll.scrollTop = nextScrollTop + inset;
++      if (externalScrollStateRef) externalScrollStateRef.current.verticalOffset = scroll.scrollTop;
      }
      previousModelRef.current = model;
-   }, [model]);
-@@ -508,14 +519,36 @@ export function DiffSurface(props: DiffSurfaceProps) {
-     if (collapsedFilePaths.has(focusPath)) onToggleFile(focusPath);
+   }, [contentInsetBottom, externalScrollStateRef, model, viewport.height, viewport.width]);
+@@ -532,8 +541,8 @@ export function DiffSurface(props: DiffSurfaceProps) {
      const file = model.files.find((entry) => entry.path === focusPath);
      if (file && scrollRef.current) {
+       pendingScrollRestoreRef.current = null;
 -      scrollRef.current.scrollTop = file.top;
+-      scrollTopRef.current = scrollRef.current.scrollTop;
 +      scrollRef.current.scrollTop = file.top + leadingHeightRef.current;
-       consumedFocusRef.current = requestKey;
++      scrollTopRef.current = Math.max(0, scrollRef.current.scrollTop - leadingHeightRef.current);
+       if (externalScrollStateRef) {
+         externalScrollStateRef.current.verticalOffset = scrollRef.current.scrollTop;
+       }
+@@ -542,11 +551,34 @@ export function DiffSurface(props: DiffSurfaceProps) {
      }
-   }, [collapsedFilePaths, mode, model.files, onToggleFile]);
+   }, [collapsedFilePaths, externalScrollStateRef, mode, model.files, onToggleFile]);
  
 +  // Track `leadingContent` height so scroll offsets map to document coords.
 +  // A height change shifts the diff, so resync scroll-derived state.
@@ -221,17 +237,21 @@ index e4247636b..526db8cb8 100644
 -      const scrollTop = scrollElement.scrollTop;
 +      const scrollTop = Math.max(0, scrollElement.scrollTop - leadingHeightRef.current);
        scrollTopRef.current = scrollTop;
+-      if (externalScrollStateRef) externalScrollStateRef.current.verticalOffset = scrollTop;
++      if (externalScrollStateRef)
++        externalScrollStateRef.current.verticalOffset = scrollElement.scrollTop;
        const clearedActiveHeader = activeHeaderPathRef.current !== null;
        if (clearedActiveHeader) {
-@@ -550,6 +583,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
-     },
-     [paintStickyHeaderPool, schedulePaint, updateInteractionFiles, viewport.height],
+         activeHeaderPathRef.current = null;
+@@ -586,6 +618,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
+       viewport.height,
+     ],
    );
 +  handleVerticalScrollRef.current = handleVerticalScroll;
    useEffect(() => {
      const scroll = scrollRef.current;
      if (!scroll) return;
-@@ -570,7 +604,8 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -611,7 +644,8 @@ export function DiffSurface(props: DiffSurfaceProps) {
      if (!currentModel || !root) return null;
      const bounds = root.getBoundingClientRect();
      const x = clientX - bounds.left;
@@ -241,7 +261,7 @@ index e4247636b..526db8cb8 100644
      const file = currentModel.files.find(
        (entry) => entry.top <= documentY && documentY < entry.bottom,
      );
-@@ -637,7 +672,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -680,7 +714,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
        if (
          target instanceof Element &&
          target.closest(
@@ -250,7 +270,7 @@ index e4247636b..526db8cb8 100644
          )
        )
          return;
-@@ -670,7 +705,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -713,7 +747,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
        if (
          target instanceof Element &&
          target.closest(
@@ -259,7 +279,7 @@ index e4247636b..526db8cb8 100644
          )
        )
          return;
-@@ -721,7 +756,10 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -764,7 +798,10 @@ export function DiffSurface(props: DiffSurfaceProps) {
            setHoveredAffordance({
              hit,
              left: gutterBorder - 12,
@@ -271,7 +291,7 @@ index e4247636b..526db8cb8 100644
            });
            return;
          }
-@@ -880,9 +918,9 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -936,9 +973,9 @@ export function DiffSurface(props: DiffSurfaceProps) {
    const contentStyle = useMemo<React.CSSProperties>(
      () => ({
        ...CONTENT_STYLE,
@@ -283,7 +303,7 @@ index e4247636b..526db8cb8 100644
    );
    const affordanceStyle = useMemo<ViewStyle>(
      () => ({
-@@ -924,6 +962,17 @@ export function DiffSurface(props: DiffSurfaceProps) {
+@@ -982,6 +1019,17 @@ export function DiffSurface(props: DiffSurfaceProps) {
          onKeyDown={keyDown}
          style={SCROLL_STYLE}
        >
@@ -301,7 +321,7 @@ index e4247636b..526db8cb8 100644
          <div style={contentStyle} onMouseDown={preventDocumentMouseSelection}>
            <canvas ref={canvasRef} data-testid="git-diff-canvas" style={canvasStyle} />
            <StickyHeaderCanvasSlotView slotsRef={stickyHeaderSlotsRef} slotIndex={0} />
-@@ -1171,6 +1220,20 @@ function stopContextMenuPropagation(event: React.MouseEvent): void {
+@@ -1229,6 +1277,20 @@ function stopContextMenuPropagation(event: React.MouseEvent): void {
    event.stopPropagation();
  }
  
@@ -322,7 +342,7 @@ index e4247636b..526db8cb8 100644
  const ROOT_STYLE: React.CSSProperties = {
    position: "relative",
    flex: 1,
-@@ -1194,6 +1257,13 @@ const CONTENT_STYLE: React.CSSProperties = {
+@@ -1267,6 +1329,13 @@ const CONTENT_STYLE: React.CSSProperties = {
    width: "100%",
    userSelect: "none",
  };
@@ -337,7 +357,7 @@ index e4247636b..526db8cb8 100644
    position: "absolute",
    left: 0,
 diff --git a/packages/app/src/git/diff-document/types.ts b/packages/app/src/git/diff-document/types.ts
-index 3024fda83..3291aab05 100644
+index 5df6a3522..bb123c967 100644
 --- a/packages/app/src/git/diff-document/types.ts
 +++ b/packages/app/src/git/diff-document/types.ts
 @@ -1,3 +1,4 @@
@@ -345,10 +365,10 @@ index 3024fda83..3291aab05 100644
  import type { ParsedDiffFile } from "@getpaseo/protocol/messages";
  import type { InlineReviewActions } from "@/review";
  import type { ReviewableDiffTarget } from "@/utils/diff-layout";
-@@ -6,6 +7,12 @@ interface DiffDocumentBaseProps {
-   files: ParsedDiffFile[];
-   /** Scrollable space kept below the last line so a floating control never traps content. */
+@@ -14,6 +15,12 @@ interface DiffDocumentBaseProps {
    contentInsetBottom?: number;
+   /** Preserves vertical and per-file horizontal scroll offsets across panel unmount/remount cycles. */
+   scrollStateRef?: { current: DiffScrollState };
 +  /**
 +   * Content above the first file that scrolls away with the diff, e.g. a commit
 +   * message. Document coordinates stay relative to the first file; the web
@@ -412,22 +432,22 @@ index 9623a3117..da2cc06e9 100644
 -  }, [capabilityMissing, commitFiles, commitsError, commitsLoading, fileDiffResults]);
 +  }, [capabilityMissing, commit, commitFiles, commitsError, commitsLoading, fileDiffResults]);
  }
-diff --git a/packages/app/src/panels/diff-panel.tsx b/packages/app/src/panels/diff-panel.tsx
-index b6fb30454..899e0f1b2 100644
---- a/packages/app/src/panels/diff-panel.tsx
-+++ b/packages/app/src/panels/diff-panel.tsx
-@@ -9,6 +9,7 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
+diff --git a/packages/app/src/panels/diff-panel-content.tsx b/packages/app/src/panels/diff-panel-content.tsx
+index b8cfbd30f..494002825 100644
+--- a/packages/app/src/panels/diff-panel-content.tsx
++++ b/packages/app/src/panels/diff-panel-content.tsx
+@@ -8,6 +8,7 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
  import { useIsCompactFormFactor } from "@/constants/layout";
  import { PaneContentToolbar } from "@/components/ui/pane-content-toolbar";
  import { isWeb, isNative } from "@/constants/platform";
 +import { CommitMessageDetails, CommitSubjectBar } from "@/git/commit-message-header";
- import { DiffDocument } from "@/git/diff-document";
+ import { DiffDocument, useDiffScrollStateRef } from "@/git/diff-document";
  import { ChangesSurface, DiffLayoutToggle, resolveDiffLayout } from "@/git/diff-pane";
  import { useCommitDiffFiles } from "@/git/use-diff-files";
-@@ -154,13 +155,18 @@ function CommitDiffPanel() {
-   const cwd = useWorkspaceDirectory(serverId, workspaceId);
+@@ -150,13 +151,18 @@ export function CommitDiffPanel() {
    const panelPreferences = useDiffPanelPreferences();
    invariant(target.kind === "commit_diff", "CommitDiffPanel requires commit_diff target");
+   const diffScrollStateRef = useDiffScrollStateRef(`${serverId}:${cwd ?? ""}:${target.sha}`);
 -  const { files, isLoading, error, capabilityMissing } = useCommitDiffFiles({
 +  const { commit, files, isLoading, error, capabilityMissing } = useCommitDiffFiles({
      serverId,
@@ -436,7 +456,7 @@ index b6fb30454..899e0f1b2 100644
      enabled: Boolean(cwd),
    });
    const mode = useMemo(() => ({ kind: "commit" as const }), []);
-+  // Message details scroll w/ the diff; only the subject stays pinned.
++  // Message details scroll with the diff. Only the subject stays pinned.
 +  const commitDetails = useMemo(
 +    () => (commit ? <CommitMessageDetails commit={commit} /> : null),
 +    [commit],
@@ -444,7 +464,7 @@ index b6fb30454..899e0f1b2 100644
  
    let body: ReactNode;
    if (!cwd) {
-@@ -179,13 +185,19 @@ function CommitDiffPanel() {
+@@ -175,11 +181,17 @@ export function CommitDiffPanel() {
    } else if (isLoading && files.length === 0) {
      body = <PanelState message={t("workspace.tabs.loading")} testID="commit-diff-loading" />;
    } else if (files.length === 0) {
@@ -455,17 +475,15 @@ index b6fb30454..899e0f1b2 100644
 +        <PanelState message={t("panels.diff.empty")} testID="commit-diff-empty" />
 +      </>
 +    );
-   } else {
+   } else if (isActive) {
      body = (
        <DiffDocument
          files={files}
++        leadingContent={commitDetails}
+         scrollStateRef={diffScrollStateRef}
          displayPreferences={panelPreferences.displayPreferences}
          mode={mode}
-+        leadingContent={commitDetails}
-       />
-     );
-   }
-@@ -204,6 +216,7 @@ function CommitDiffPanel() {
+@@ -203,6 +215,7 @@ export function CommitDiffPanel() {
            </View>
          </PaneContentToolbar>
        ) : null}
@@ -474,10 +492,10 @@ index b6fb30454..899e0f1b2 100644
      </View>
    );
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index 01d2c51b0..01d49f654 100644
+index c75878860..e3b89e885 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
-@@ -2648,6 +2648,9 @@ const CheckoutCommitSchema = z.object({
+@@ -3107,6 +3107,9 @@ const CheckoutCommitSchema = z.object({
    sha: z.string(),
    shortSha: z.string(),
    subject: z.string(),
@@ -488,22 +506,19 @@ index 01d2c51b0..01d49f654 100644
    authorDate: z.string(), // ISO 8601
    isOnRemote: z.boolean(), // false = local-only (unpushed)
 diff --git a/packages/server/src/utils/checkout-git.ts b/packages/server/src/utils/checkout-git.ts
-index 290eba10f..e9124e389 100644
+index 85b89ce48..639cc1ff9 100644
 --- a/packages/server/src/utils/checkout-git.ts
 +++ b/packages/server/src/utils/checkout-git.ts
-@@ -2499,7 +2499,10 @@ const COMMIT_RECORD_SEPARATOR = "\x1e";
+@@ -3358,7 +3358,7 @@ const COMMIT_RECORD_SEPARATOR = "\x1e";
  // Record-separated, NUL-field-separated so arbitrary subject text stays parseable.
  // `%x1e`/`%x00` are git placeholders (literal text in the arg, real bytes in the
  // output) — passing actual NUL bytes as a process arg is rejected by Node.
 -const COMMIT_LOG_FORMAT = "%x1e%H%x00%h%x00%an%x00%aI%x00%s";
-+// The multi-line body (`%b`) is NUL-terminated so the parser can find where the
-+// `--raw`/`--numstat` lines start.
-+const COMMIT_LOG_FORMAT = "%x1e%H%x00%h%x00%an%x00%aI%x00%s%x00%b%x00";
-+const COMMIT_HEADER_FIELD_COUNT = 6;
++const COMMIT_LOG_FORMAT = "%x1e%H%x00%h%x00%an%x00%aI%x00%s%x00%b";
  
  type CheckoutCommitFileStatus = NonNullable<CheckoutCommitFile["status"]>;
  
-@@ -2509,6 +2512,7 @@ interface ParsedCheckoutCommit {
+@@ -3368,6 +3368,7 @@ interface ParsedCheckoutCommit {
    authorName: string;
    authorDate: string;
    subject: string;
@@ -511,51 +526,16 @@ index 290eba10f..e9124e389 100644
    files: CheckoutCommitFile[];
  }
  
-@@ -2586,26 +2590,27 @@ function parseNumstatLine(
- }
- 
- // Parses the single combined `git log ... --raw --numstat -M` stream. Each record
--// (split on the record separator) starts with the NUL-field-separated header line,
--// then a blank line, then the interleaved `--raw` (status) and `--numstat` (counts)
--// blocks. We merge both by destination path so each file carries counts + status.
-+// (split on the record separator) starts with the NUL-terminated header fields
-+// (the body may span lines), then a blank line, then the interleaved `--raw`
-+// (status) and `--numstat` (counts) blocks. We merge both by destination path so
-+// each file carries counts + status.
- function parseCheckoutCommitRecords(stdout: string): ParsedCheckoutCommit[] {
-   const records = stdout.split(COMMIT_RECORD_SEPARATOR).filter((record) => record.length > 0);
-   const commits: ParsedCheckoutCommit[] = [];
-   for (const record of records) {
--    const lines = record.split("\n");
--    const fields = (lines[0] ?? "").split(COMMIT_FIELD_SEPARATOR);
--    if (fields.length < 5) {
-+    const fields = record.split(COMMIT_FIELD_SEPARATOR);
-+    if (fields.length <= COMMIT_HEADER_FIELD_COUNT) {
-       continue;
-     }
-     const sha = (fields[0] ?? "").trim();
-     if (!sha) {
-       continue;
-     }
-+    const lines = fields.slice(COMMIT_HEADER_FIELD_COUNT).join(COMMIT_FIELD_SEPARATOR).split("\n");
- 
-     const stats = new Map<string, { additions: number; deletions: number }>();
-     const statuses = new Map<string, CheckoutCommitFileStatus>();
--    for (let index = 1; index < lines.length; index += 1) {
-+    for (let index = 0; index < lines.length; index += 1) {
-       const line = lines[index] ?? "";
-       if (!line) {
-         continue;
-@@ -2634,6 +2639,8 @@ function parseCheckoutCommitRecords(stdout: string): ParsedCheckoutCommit[] {
-       authorName: fields[2] ?? "",
-       authorDate: (fields[3] ?? "").trim(),
-       subject: fields[4] ?? "",
-+      // Drop the trailing newline(s) git emits after the body.
-+      body: (fields[5] ?? "").trimEnd(),
-       files,
-     });
-   }
-@@ -2768,6 +2775,7 @@ export async function listCheckoutCommits({
+@@ -3412,6 +3413,8 @@ function parseCheckoutCommitRecords(stdout: string): ParsedCheckoutCommit[] {
+         authorName: fields.next().value ?? "",
+         authorDate: fields.next().value ?? "",
+         subject: fields.next().value ?? "",
++        // git log -z terminates %b, including multi-line messages.
++        body: (fields.next().value ?? "").trimEnd(),
+         files: [],
+       };
+       commits.push(commit);
+@@ -3579,6 +3582,7 @@ export async function listCheckoutCommits({
      sha: record.sha,
      shortSha: record.shortSha,
      subject: record.subject,

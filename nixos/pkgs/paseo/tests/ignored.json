@@ -1,11 +1,5 @@
 [
   {
-    "patch": "paseo-kill-git-process-tree",
-    "file": "packages/server/src/server/session.workspaces.test.ts",
-    "test": "workspace auto-name uses the backing root for a nested worktree",
-    "reason": "fake timers fire a git timeout, which now rejects only after a real process-tree kill"
-  },
-  {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/daemon-executions.test.ts",
     "reason": "Hub is disabled"
@@ -44,74 +38,104 @@
     "reason": "hub sockets are rejected"
   },
   {
+    "patch": "paseo-disable-hub",
+    "file": "packages/server/src/server/hub/relationship-remote.test.ts",
+    "test": "daemon Hub enrollment HTTP POST payload and persisted state omit the raw pairing public key",
+    "reason": "Hub is disabled, so connectHub rejects before enrollment"
+  },
+  {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/managed-source.posix.test.ts",
+    "file": "packages/server/src/server/plugins/managed-source.test.ts",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
     "file": "packages/server/src/server/plugins/builtin/index.test.ts",
-    "test": "directory, Git, and npm installs reject a built-in ID",
+    "test": "directory, Git, and npm installs reject a reserved ID",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/requirements.posix.test.ts",
+    "file": "packages/server/src/server/plugins/requirements.test.ts",
     "test": "rejects Git install and update before build commands, preserving the running revision",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > activates an update when the enabled plugin previously failed to start",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > failed update recovery with restoration failure=false > cleans the failed update and preserves the prior installation",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > failed update recovery with restoration failure=true > cleans the failed update and preserves the prior installation",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > a Git update whose build command fails > keeps the running commit when a Git update build command fails",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "npm plugin installation > preserves dependencies and metadata, and reloads without npm",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService registry source resolution > resolves a bare registry id even when a matching directory exists in the daemon cwd",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > runs Git build commands in staging before validation and activation on install and update",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > legacy Git migration > updates the shipped legacy Git layout with enabled=false",
     "reason": "managed plugin installs are disabled"
   },
   {
     "patch": "paseo-disable-plugin-installs",
-    "file": "packages/server/src/server/plugins/index.posix.test.ts",
+    "file": "packages/server/src/server/plugins/index.test.ts",
     "test": "PluginService > legacy Git migration > updates the shipped legacy Git layout with enabled=true",
+    "reason": "managed plugin installs are disabled"
+  },
+  {
+    "patch": "paseo-disable-plugin-installs",
+    "file": "packages/server/src/server/plugins/index.test.ts",
+    "test": "npm plugin installation > applies reviewed npm updates and downgrades",
+    "reason": "managed plugin installs are disabled"
+  },
+  {
+    "patch": "paseo-disable-plugin-installs",
+    "file": "packages/server/src/server/plugins/index.test.ts",
+    "test": "npm plugin installation > prepares npm plugins and cleans up rejected installations",
+    "reason": "managed plugin installs are disabled"
+  },
+  {
+    "patch": "paseo-disable-plugin-installs",
+    "file": "packages/server/src/server/plugins/index.test.ts",
+    "test": "PluginService required plugin concurrency > restores the prior revision when a concurrent disable fails to save during update",
+    "reason": "managed plugin installs are disabled"
+  },
+  {
+    "patch": "paseo-disable-plugin-installs",
+    "file": "packages/server/src/server/plugins/index.test.ts",
+    "test": "PluginService required plugin concurrency > triggers fail-closed shutdown when both disable save and restore fail during update",
     "reason": "managed plugin installs are disabled"
   },
   {

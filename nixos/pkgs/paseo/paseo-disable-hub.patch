@@ -1,10 +1,10 @@
 diff --git a/packages/server/src/server/bootstrap.ts b/packages/server/src/server/bootstrap.ts
-index d5c002f2e..d242088f5 100644
+index 83d02f674..eec7c192f 100644
 --- a/packages/server/src/server/bootstrap.ts
 +++ b/packages/server/src/server/bootstrap.ts
-@@ -1953,7 +1953,9 @@ export async function createPaseoDaemon(
+@@ -2326,7 +2326,9 @@ async function assemblePaseoDaemon({
+                 }),
                },
-               serviceProxyPublicBaseUrl,
                browserToolsBroker,
 -              hubRelationships,
 +              // Hub disabled: hub.management.* requests fail, so no session can
@@ -13,7 +13,7 @@ index d5c002f2e..d242088f5 100644
                workspaceSetupRuntime,
                pluginRuntime,
                orchestrationSkills,
-@@ -2000,7 +2002,7 @@ export async function createPaseoDaemon(
+@@ -2394,7 +2396,7 @@ async function assemblePaseoDaemon({
              daemonConfigStore.onFieldChange("relay.enabled", (value) => {
                relayRuntime?.setEnabled(value === true);
              });
@@ -23,10 +23,10 @@ index d5c002f2e..d242088f5 100644
  
            logAndResolve().then(resolve, reject);
 diff --git a/packages/server/src/server/websocket-server.ts b/packages/server/src/server/websocket-server.ts
-index 75de0205e..839e6edf7 100644
+index 56440804f..bf2ddfb91 100644
 --- a/packages/server/src/server/websocket-server.ts
 +++ b/packages/server/src/server/websocket-server.ts
-@@ -1136,6 +1136,13 @@ export class VoiceAssistantWebSocketServer {
+@@ -1475,6 +1475,13 @@ export class VoiceAssistantWebSocketServer {
      admission: SessionAdmission | null = null,
      initialHello?: WSHelloMessage,
    ): Promise<void> {

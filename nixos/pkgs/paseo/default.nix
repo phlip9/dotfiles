@@ -30,9 +30,6 @@ let
   # Single ordered list of downstream patches. `patch-list.sh` (used by
   # paseo-dev and paseo-upgrade) reads `paseo.patches` directly.
   patches = [
-    # Kill full git process tree after timeout so ssh-askpass prompts don't
-    # persist and stack up.
-    ./paseo-kill-git-process-tree.patch
     # Add support for setting password via more secure PASEO_PASSWORD_FILE env.
     ./paseo-password-file.patch
     # Hard-disable the Paseo Cloud hub control channel, which attaches
@@ -168,6 +165,9 @@ let
               lib.hasSuffix ".test.ts" baseName
               || lib.hasSuffix ".test.tsx" baseName
               || lib.hasSuffix "-test.ts" baseName
+              # Upstream tsconfigs include fixtures that import pruned vitest.
+              || baseName == "test-fixtures"
+              || relPath == "packages/server/src/server/agent/timeline/testing.ts"
               || builtins.elem baseName [
                 "node_modules"
                 ".git"
@@ -225,6 +225,7 @@ let
     dirs = [
       "packages/app"
       "packages/expo-two-way-audio"
+      "packages/react-native-enriched-markdown"
     ];
   };
 
@@ -303,6 +304,9 @@ let
         const { name } = JSON.parse(fs.readFileSync(manifest, "utf8"));
         if (name && name.startsWith("@getpaseo/")) {
           fs.symlinkSync("../../packages/" + dir, "node_modules/" + name);
+        } else if (name === "react-native-enriched-markdown") {
+          // Unscoped workspace vendored by Paseo since v0.22.
+          fs.symlinkSync("../packages/" + dir, "node_modules/" + name);
         }
       }
     '
@@ -319,7 +323,7 @@ let
 
   # --- 1. npmDeps (FOD) --- #
 
-  npmDepsHash = "sha256-BuetwmBi9pE2DIWvnIHnDv1BYj4tiz5C0759r6I4Yss=";
+  npmDepsHash = "sha256-mqTde4vzLsf48vhXvUZEqEEAGFhcThuQlAk0dC+kf/k=";
 
   # Keep only lockfile + workspace manifests + upstream patches for npm ci.
   rawNodeModulesSrc = lib.cleanSourceWith {
@@ -394,8 +398,7 @@ let
 
     dontNpmBuild = true;
 
-    # Upstream builds w/ `--ignore-scripts`, so postinstall never applies
-    # `patches/*.patch` to node_modules (getpaseo/paseo#7673).
+    # Apply upstream dependency patches despite --ignore-scripts.
     buildPhase = ''
       runHook preBuild
       npm run postinstall
@@ -432,11 +435,6 @@ let
     buildPhase = ''
       runHook preBuild
       ${linkNodeModulesScript}
-
-      # generate-validation-aot.mjs patches zod-aot in place before running.
-      rm node_modules/zod-aot
-      cp -a "${nodeModules}/node_modules/zod-aot" node_modules/zod-aot
-      chmod -R u+w node_modules/zod-aot
 
       # Wave 1 (independent packages) in parallel.
       (npm run build --workspace=@getpaseo/protocol) &
@@ -621,11 +619,12 @@ let
       ${copySharedScript}
       ${linkNodeModulesScript}
 
-      # Metro computes exported asset paths from realpath; copying expo-router
-      # locally keeps its asset URLs workspace-relative instead of referencing
-      # the nodeModules store path.
-      rm node_modules/expo-router
-      cp -a "${nodeModules}/node_modules/expo-router" node_modules/expo-router
+      # Metro builds asset URLs from realpaths. Keep router icons and
+      # KaTeX fonts workspace-relative so they never reference nodeModules.
+      for pkg in expo-router katex; do
+        rm "node_modules/$pkg"
+        cp -a "${nodeModules}/node_modules/$pkg" "node_modules/$pkg"
+      done
 
       # Only expo-two-way-audio still needs TS emit before Expo web export.
       (cd packages/expo-two-way-audio && tsgo -p tsconfig.nix.json)

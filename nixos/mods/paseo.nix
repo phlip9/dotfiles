@@ -20,9 +20,6 @@ let
   hostPort = addr: port: "${formatHost addr}:${toString port}";
 
   daemonListen = hostPort cfg.listenAddress cfg.port;
-  serviceProxyListen = hostPort cfg.serviceProxy.listenAddress cfg.serviceProxy.port;
-  serviceProxyIsPublic =
-    cfg.serviceProxy.enable && cfg.serviceProxy.publicBaseUrl != null;
   relayListen = hostPort cfg.relayServer.listenAddress cfg.relayServer.port;
 
   nginxVhostConfig = ''
@@ -119,45 +116,6 @@ in
         description = "Public HTTPS domain proxied to the relay service.";
       };
     };
-
-    serviceProxy = {
-      enable = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "Enable Paseo's optional service-only proxy listener.";
-      };
-
-      listenAddress = lib.mkOption {
-        type = lib.types.str;
-        default = "::1";
-        description = "Service proxy listen address.";
-      };
-
-      port = lib.mkOption {
-        type = lib.types.port;
-        default = 6768;
-        description = "Service proxy listen port.";
-      };
-
-      publicBaseUrl = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = ''
-          Public base URL for generated workspace service links.
-
-          Paseo currently generates links as per-service subdomains under this
-          host, so public exposure requires wildcard DNS and TLS for the base
-          host. Leave unset when wildcard certificates are not available.
-        '';
-      };
-
-      domain = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = "Public nginx vhost domain proxied to the service listener.";
-      };
-    };
-
     nginx = {
       forceSSL = lib.mkOption {
         type = lib.types.bool;
@@ -184,10 +142,6 @@ in
       {
         assertion = cfg.auth.passwordFile != null;
         message = "services.paseo.auth.passwordFile must be set.";
-      }
-      {
-        assertion = cfg.serviceProxy.domain == null || cfg.serviceProxy.enable;
-        message = "services.paseo.serviceProxy.domain requires serviceProxy.enable.";
       }
       {
         assertion = user.uid != null;
@@ -251,7 +205,6 @@ in
 
         PASEO_PASSWORD_FILE = "%d/daemon-password";
         PASEO_RELAY_ENABLED = lib.boolToString cfg.relay.enable;
-        PASEO_SERVICE_PROXY_ENABLED = lib.boolToString cfg.serviceProxy.enable;
         PASEO_WEB_UI_ENABLED = if cfg.webUi.enable then "true" else "false";
       }
       // lib.optionalAttrs (cfg.webUi.publicBaseUrl != null) {
@@ -260,12 +213,6 @@ in
       }
       // lib.optionalAttrs (cfg.relay.publicEndpoint != null) {
         PASEO_RELAY_PUBLIC_ENDPOINT = cfg.relay.publicEndpoint;
-      }
-      // lib.optionalAttrs cfg.serviceProxy.enable {
-        PASEO_SERVICE_PROXY_LISTEN = serviceProxyListen;
-      }
-      // lib.optionalAttrs serviceProxyIsPublic {
-        PASEO_SERVICE_PROXY_PUBLIC_BASE_URL = cfg.serviceProxy.publicBaseUrl;
       };
 
       serviceConfig = {
@@ -316,12 +263,7 @@ in
     };
 
     services.nginx =
-      lib.mkIf
-        (
-          cfg.webUi.domain != null
-          || cfg.relayServer.domain != null
-          || cfg.serviceProxy.domain != null
-        )
+      lib.mkIf (cfg.webUi.domain != null || cfg.relayServer.domain != null)
         {
           enable = true;
           recommendedProxySettings = lib.mkDefault true;
@@ -352,18 +294,6 @@ in
                     proxyWebsockets = true;
                     extraConfig = longLivedProxyConfig;
                   };
-                };
-              };
-            }
-            // lib.optionalAttrs (cfg.serviceProxy.domain != null) {
-              ${cfg.serviceProxy.domain} = {
-                forceSSL = cfg.nginx.forceSSL;
-                enableACME = cfg.nginx.enableACME;
-                extraConfig = nginxVhostConfig;
-                locations."/" = {
-                  proxyPass = "http://${serviceProxyListen}";
-                  proxyWebsockets = true;
-                  extraConfig = longLivedProxyConfig;
                 };
               };
             };

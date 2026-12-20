@@ -101,10 +101,10 @@
       "version_upper_bound": null,
       "release_prefix": null,
       "submodules": false,
-      "version": "v0.17.3",
-      "revision": "4dd1b201a6da3b75d7908be308d64a7fbb49a1c8",
-      "url": "https://api.github.com/repos/getpaseo/paseo/tarball/refs/tags/v0.17.3",
-      "hash": "sha256-CO3XY6opy1I2kjSj1BPHJ03H5+vCJhrLgxRpO8WQYe8="
+      "version": "v0.22.1",
+      "revision": "821268cd2227a31ed46f276bba4051987bd8d3db",
+      "url": "https://api.github.com/repos/getpaseo/paseo/tarball/refs/tags/v0.22.1",
+      "hash": "sha256-PLX9WQfbv/eHLNPhW3JQxXxx2vWToUECR4pf4+naEQk="
     },
     "rbitcoin": {
       "type": "Git",

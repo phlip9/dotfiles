@@ -1,22 +1,8 @@
-diff --git a/.artifacts/diff-subscription/refresh-metrics.json b/.artifacts/diff-subscription/refresh-metrics.json
-new file mode 100644
-index 000000000..f4e6b66ed
---- /dev/null
-+++ b/.artifacts/diff-subscription/refresh-metrics.json
-@@ -0,0 +1,7 @@
-+{
-+  "files": 252,
-+  "coldMs": 1018.5805689999997,
-+  "oneFileRefreshMs": 346.56030400000054,
-+  "changedBodies": 1,
-+  "highlightCalls": 1
-+}
-\ No newline at end of file
 diff --git a/packages/server/src/server/plugins/managed-source.ts b/packages/server/src/server/plugins/managed-source.ts
-index 636ffd816..e85be0ef9 100644
+index 0e41f769d..96bd0055a 100644
 --- a/packages/server/src/server/plugins/managed-source.ts
 +++ b/packages/server/src/server/plugins/managed-source.ts
-@@ -66,6 +66,9 @@ interface OwnedLocation {
+@@ -67,6 +67,9 @@ interface OwnedLocation {
    identity: PluginInstallation["identity"];
  }
  
@@ -26,7 +12,7 @@ index 636ffd816..e85be0ef9 100644
  export class ManagedPluginSources {
    private readonly root: string;
    private readonly metadataPath: string;
-@@ -158,6 +161,11 @@ export class ManagedPluginSources {
+@@ -159,6 +162,11 @@ export class ManagedPluginSources {
      input: InstallInput,
      target?: PluginUpdateTarget,
    ): Promise<ManagedPluginCandidate> {
@@ -38,7 +24,7 @@ index 636ffd816..e85be0ef9 100644
      const registry = parsePluginRegistryReference(input.source, this.registryOptions.defaultUrl);
      if (registry) {
        if (input.ref)
-@@ -362,11 +370,19 @@ export class ManagedPluginSources {
+@@ -375,11 +383,19 @@ export class ManagedPluginSources {
      }
    }
  

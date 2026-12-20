@@ -36,14 +36,21 @@ const terminalModule = "packages/server/dist/server/terminal/terminal.js";
 // Resolve-only and computed requires need explicit graph edges so nft retains
 // package exports, manifests, and workspace symlinks used at runtime.
 const runtimeDependencies = new Map([
-  ["packages/cli/dist/commands/daemon/local-daemon.js", ["@getpaseo/server"]],
+  ["packages/cli/dist/index.js", ["@getpaseo/server"]],
   [terminalModule, ["@getpaseo/cli/bin/paseo", "node-pty/package.json"]],
 ]);
 
 // Fail early if a required runtime edge cannot resolve.
+const expectedEdges = [];
 for (const [importer, specifiers] of runtimeDependencies) {
   for (const specifier of specifiers) {
-    requireFrom(importer).resolve(specifier);
+    const resolved = realpathSync(requireFrom(importer).resolve(specifier));
+    // nft sees store symlinks as directories via readlink below.
+    const target = path.relative(
+      resolved.startsWith(nmStore + path.sep) ? nmStore : REPO_ROOT,
+      resolved,
+    );
+    expectedEdges.push({ importer, target });
   }
 }
 
@@ -76,7 +83,7 @@ const additionalInputs = [
 
 const nmPrefix = nmStore + path.sep;
 
-const { fileList, warnings } = await nodeFileTrace(entries, {
+const { fileList, reasons, warnings } = await nodeFileTrace(entries, {
   base: REPO_ROOT,
   // Treat top-level node_modules symlinks into `nmStore` as real directories
   // so nft traces them inside REPO_ROOT instead of skipping out-of-tree paths.
@@ -126,10 +133,12 @@ const { fileList, warnings } = await nodeFileTrace(entries, {
     }
     const deps = runtimeDependencies.get(path.relative(REPO_ROOT, filePath));
     if (!deps) return source;
+    // esbuild aliases require() in the CLI chunks. Dynamic import works
+    // in both ESM and CJS, even when require is shadowed.
     const synthetic = deps
-      .map((specifier) => `require(${JSON.stringify(specifier)});`)
+      .map((specifier) => `import(${JSON.stringify(specifier)});`)
       .join("\n");
-    return `${source}\n${synthetic}`;
+    return `${source}\n;\n${synthetic}`;
   },
   ignore: [
     "sherpa-onnx-*/**",
@@ -148,6 +157,13 @@ for (const warning of warnings) {
   const msg = warning.message ?? String(warning);
   if (/sherpa-onnx-/.test(msg)) continue;
   console.error("trace warning:", msg);
+}
+
+// Fail before asset globs or another importer can hide a missing edge.
+for (const { importer, target } of expectedEdges) {
+  if (!fileList.has(target) || !reasons.get(target)?.parents.has(importer)) {
+    throw new Error(`missing runtime dependency: ${importer} -> ${target}`);
+  }
 }
 
 const expanded = new Set(fileList);

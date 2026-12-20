@@ -63,7 +63,6 @@ DROP_DEV_DEPS: set[str] = {
 DROP_WORKSPACE_DEPS: dict[str, set[str]] = {
     "packages/app": {
         "@shopify/react-native-skia",
-        "expo-image",
         "expo-image-manipulator",
         "expo-sqlite",
         "mermaid",

@@ -1,5 +1,5 @@
 diff --git a/packages/server/src/server/diff/git.ts b/packages/server/src/server/diff/git.ts
-index d09c7ce5a..4246bc3d2 100644
+index 5fb8d82dc..5d9ef069c 100644
 --- a/packages/server/src/server/diff/git.ts
 +++ b/packages/server/src/server/diff/git.ts
 @@ -5,6 +5,7 @@ import { HighlightSources } from "./sources.js";
@@ -19,57 +19,61 @@ index d09c7ce5a..4246bc3d2 100644
                  "/dev/null",
                  file.entry.path,
 diff --git a/packages/server/src/server/diff/patches.ts b/packages/server/src/server/diff/patches.ts
-index ef5dbc08c..b68d3387d 100644
+index 9ebdc0ded..375ed570e 100644
 --- a/packages/server/src/server/diff/patches.ts
 +++ b/packages/server/src/server/diff/patches.ts
 @@ -1,3 +1,4 @@
 +import { GIT_PATCH_CONTEXT_ARGS } from "../../utils/checkout-git.js";
- import { runGitCommand, type GitCommandOptions } from "../../utils/run-git-command.js";
+ import { runGitWithLiteralPaths, type GitCommandOptions } from "../../utils/run-git-command.js";
  import { parseDiff } from "../utils/diff-highlighter.js";
  import type { ListedFile } from "./git.js";
-@@ -49,6 +50,7 @@ export class Patches {
-         ...this.args,
-         ...(files[0].entry.oldPath !== null ? ["--diff-filter=RC"] : []),
-         "--patch",
+@@ -45,7 +46,12 @@ export class Patches {
+       ),
+     ];
+     const result = await runGitWithLiteralPaths(
+-      [...this.args, ...(files[0].entry.oldPath !== null ? ["--diff-filter=RC"] : []), "--patch"],
++      [
++        ...this.args,
++        ...(files[0].entry.oldPath !== null ? ["--diff-filter=RC"] : []),
++        "--patch",
 +        ...GIT_PATCH_CONTEXT_ARGS,
-         "--",
-         ...paths.map((path) => `:(literal)${path}`),
-       ],
++      ],
+       paths,
+       {
+         ...this.options,
 diff --git a/packages/server/src/utils/checkout-git.ts b/packages/server/src/utils/checkout-git.ts
-index 7d345a889..290eba10f 100644
+index 475e2cab7..85b89ce48 100644
 --- a/packages/server/src/utils/checkout-git.ts
 +++ b/packages/server/src/utils/checkout-git.ts
-@@ -657,6 +657,13 @@ function normalizeNumstatPath(pathField: string): string {
-   return unquoteGitPath(pathField);
- }
+@@ -706,6 +706,10 @@ async function tryResolveMergeBase(cwd: string, baseRef: string): Promise<string
  
-+// Lines of unchanged context around each change in displayed diffs. Git's
-+// default of 3 (or the user's diff.context) is too little to review changes.
-+// Kept separate from GIT_PATCH_FORMAT_ARGS because `--unified` implies `-p`
-+// and corrupts `--raw` / `--numstat` listing invocations.
-+const GIT_PATCH_CONTEXT_LINES = 15;
-+export const GIT_PATCH_CONTEXT_ARGS = [`--unified=${GIT_PATCH_CONTEXT_LINES}`] as const;
+ type FileStat = { additions: number; deletions: number; isBinary: boolean } | null;
+ 
++// Use 15 context lines for displayed diffs. Keep --unified separate from
++// listing args because it implies -p and corrupts --raw / --numstat output.
++export const GIT_PATCH_CONTEXT_ARGS = ["--unified=15"] as const;
 +
  // Parsed patches need a stable wire format regardless of terminal presentation settings.
  export const GIT_PATCH_FORMAT_ARGS = [
    "--no-ext-diff",
-@@ -755,6 +762,7 @@ async function getTrackedDiffTextForPath(input: {
+@@ -801,6 +805,7 @@ async function getTrackedDiffTextForPath(input: {
      buildGitDiffArgs({
        ignoreWhitespace: input.ignoreWhitespace,
        extra: [
 +        ...GIT_PATCH_CONTEXT_ARGS,
          ...(input.oldPath ? ["--diff-filter=RC"] : []),
          ...getCheckoutDiffRefArgs(input.refsForDiff),
-         "--",
-@@ -801,6 +809,7 @@ async function getTrackedDiffTexts(input: {
+       ],
+@@ -845,7 +850,7 @@ async function getTrackedDiffTexts(input: {
+   const result = await runGitWithLiteralPaths(
      buildGitDiffArgs({
        ignoreWhitespace: input.ignoreWhitespace,
-       extra: [
-+        ...GIT_PATCH_CONTEXT_ARGS,
-         ...getCheckoutDiffRefArgs(input.refsForDiff),
-         "--",
-         ...input.paths.map((path) => `:(literal)${path}`),
-@@ -2390,7 +2399,7 @@ async function getUntrackedDiffText(
+-      extra: getCheckoutDiffRefArgs(input.refsForDiff),
++      extra: [...GIT_PATCH_CONTEXT_ARGS, ...getCheckoutDiffRefArgs(input.refsForDiff)],
+     }),
+     input.paths,
+     {
+@@ -3132,7 +3137,7 @@ async function getUntrackedDiffText(
    const result = await runGitCommand(
      buildGitDiffArgs({
        ignoreWhitespace,
@@ -78,11 +82,20 @@ index 7d345a889..290eba10f 100644
      }),
      {
        cwd,
-@@ -2859,6 +2868,7 @@ export async function getCommitFileDiff({
-       "--diff-merges=first-parent",
-       "-M",
-       ...GIT_PATCH_FORMAT_ARGS,
+@@ -3667,7 +3672,15 @@ export async function getCommitFileDiff({
+   const oldPath = renames.get(path);
+   const paths = oldPath === undefined ? [path] : [oldPath, path];
+   const { stdout } = await runGitWithLiteralPaths(
+-    ["show", sha, "--format=", "--diff-merges=first-parent", "-M", ...GIT_PATCH_FORMAT_ARGS],
++    [
++      "show",
++      sha,
++      "--format=",
++      "--diff-merges=first-parent",
++      "-M",
++      ...GIT_PATCH_FORMAT_ARGS,
 +      ...GIT_PATCH_CONTEXT_ARGS,
-       "--",
-       ...paths.map((filePath) => `:(literal)${filePath}`),
-     ],
++    ],
+     paths,
+     {
+       cwd: worktreeRoot,

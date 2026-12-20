@@ -1,16 +1,16 @@
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index bc4b84c4b..646dad6f8 100644
+index 0fe76c9db..85795d012 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
-@@ -93,6 +93,7 @@ import {
-   useSettingsSidebarPresentation,
+@@ -107,6 +107,7 @@ import {
+   useSettingsRouteEntry,
  } from "@/navigation/settings-presentation";
- import { ThemedStack } from "@/navigation/themed-stack";
+ import { AppRootStack } from "@/navigation/root-stack";
 +import { OpenerNavigationListener } from "@/navigation/opener-navigation-listener";
  import { shouldUseDesktopDaemon } from "@/desktop/daemon/desktop-daemon";
  import { AgentNavigationListener } from "@/desktop/agent-navigation";
  import { LegacyAgentSkillsMigration } from "@/agent-skills/legacy-migration";
-@@ -703,6 +704,7 @@ function ProvidersWrapper({ children }: { children: ReactNode }) {
+@@ -676,6 +677,7 @@ function ProvidersWrapper({ children }: { children: ReactNode }) {
        <VoiceProvider>
          <DesktopWindowControlsSync />
          <OfferLinkListener />
