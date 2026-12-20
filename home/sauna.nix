@@ -6,7 +6,6 @@
   ...
 }:
 let
-  # Agent Center's skill, from the checkout `agent-center-install` builds.
   # see: nixos/mods/agent-center.nix
   agentCenterSkill = config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dev/lexe-projects/.agents/skills/agent-center";
 in
@@ -87,9 +86,9 @@ in
 
   programs.home-manager.enable = true;
 
-  # Teach Claude Code + Codex agents to raise threads in Agent Center.
+  # Teach agents to raise threads in agent-center.
+  home.file.".agents/skills/agent-center".source = agentCenterSkill;
   home.file.".claude/skills/agent-center".source = agentCenterSkill;
-  home.file.".codex/skills/agent-center".source = agentCenterSkill;
 
   # --- Services --- #
 

@@ -41,7 +41,6 @@ in
     ".claude/CLAUDE.md".source = globalAgentsMd;
     ".codex/AGENTS.md".source = globalAgentsMd;
     ".gemini/AGENTS.md".source = globalAgentsMd;
-
   }
   # configure global agent skills
   // agentsSkills;
