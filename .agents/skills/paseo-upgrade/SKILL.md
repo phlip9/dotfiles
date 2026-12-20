@@ -61,12 +61,13 @@ missing), security-relevant paths under `packages/server/src/server/`:
 
 - auth: `session-admission-auth.ts`, `auth.ts` (HTTP bypass list),
   `websocket-server.ts` (`attachExternalSocket`, `attachPluginSocket`,
-  `admitPendingHello`), `local-credential.ts`
+  `admitPendingHello`), `owner-ipc.ts`, `worker-owner-endpoint.ts`
 - env/config: `config-environment.ts` (`DAEMON_SETTING_ENV_KEYS`),
   `config.ts` (`resolveAuthConfig`), `persisted-config.ts` (schema +
   defaults seeded into new `config.json`)
 - transports/control planes: `bootstrap.ts` (route mounting, relay, hub
-  wiring), `hub/`, `../../../relay/src/` (E2EE handshake)
+  wiring), `hub/`, `connected-hosts/`, `mcp-server/`, `network-tunnel/`,
+  `../../../relay/src/` (E2EE handshake)
 - plugins: `plugins/builtin/index.ts`, `plugins/managed-source.ts`
 - providers: `agent/provider-installation/` (update checks, CLI self-updaters)
 - permissions: `authorization/operation-permissions.ts`
@@ -83,10 +84,10 @@ npins update paseo                                    # latest stable
 jq -r '.pins.paseo.version' npins/sources.json        # NEW
 just phlippkgs-update paseo-relay                     # relay main HEAD
 
-# patch branch: reuse phlip9/<OLD> if present, else rebuild it from our
-# patch files (commit subject == patch file stem)
-git -C "$pa" branch --list 'phlip9/*'
-.agents/skills/paseo-upgrade/scripts/import-patches.sh "$pa" <OLD> phlip9/<OLD>
+# Check for patch drift from later fixes made in other worktrees.
+scripts=.agents/skills/paseo-upgrade/scripts
+git -C "$pa" status -sb
+"$scripts/export-patches.sh" --check "$pa" <OLD> phlip9/<OLD>
 
 art=/tmp/paseo-upgrade-<NEW>; mkdir -p "$art"
 ```
@@ -126,11 +127,12 @@ Run in parallel subagents:
      `paseo-precompile-plugins`): diff the replaced module's exports and
      importers OLD..NEW. A missing export only fails at daemon startup.
    - `nodeModules.buildPhase` runs `npm run postinstall` explicitly because
-     `npmRebuildFlags = [ "--ignore-scripts" ]` skips lifecycle hooks (see
-     upstream getpaseo/paseo#7673). Check if upstream changed
-     `scripts/postinstall-patches.mjs` or `patches/*.patch`. Your `gh` can't
-     read getpaseo repos; use
-     `curl -s https://api.github.com/repos/getpaseo/paseo/issues/7673 | jq .state`.
+     `npmRebuildFlags = [ "--ignore-scripts" ]` skips lifecycle hooks.
+     Diff `scripts/postinstall-patches.mjs` and `patches/*.patch`.
+   - Diff `scripts/trace-daemon.mjs`, CLI entry points and workspace manifests.
+     Check synthetic nft edges against emitted chunks and resolve symlinks
+     before comparing trace paths. Metro embeds realpaths in asset URLs.
+     Check new fonts and images for references to the nodeModules store.
 
 ## Gate: report
 
@@ -141,7 +143,10 @@ knob): report and STOP. Otherwise continue and report at the end.
 ## Phase 2: patches + package
 
 ```bash
+# If --check passed:
 git -C "$pa" switch -c phlip9/<NEW> phlip9/<OLD>
+# If the old branch is missing or stale, run this instead:
+# "$scripts/import-patches.sh" "$pa" <OLD> phlip9/<NEW>
 git -C "$pa" rebase --onto <NEW> <OLD>     # resolve conflicts per commit
 # drop commits fixed upstream; new patch == new commit w/ subject paseo-<name>
 .agents/skills/paseo-upgrade/scripts/export-patches.sh "$pa" <NEW>
@@ -182,7 +187,8 @@ grep -iE 'deprecat' "$art/test.log" | grep -v '^paseo>'   # CLI deprecations
 grep -E 'Failed to start built-in plugin|"level":(50|60)' "$art/test.log"
 ```
 
-The container test itself runs ~30s once `paseo` is built.
+The container test script takes ~7s on sauna once `paseo` is built.
+After mutations, rerun the restored test w/ `--rebuild` on low load.
 
 Patch-level checks once `npins` points at NEW and patches are exported
 (`P=.agents/skills/paseo-dev/scripts/paseo-dev`):
@@ -192,7 +198,8 @@ $P reset --force     # fresh tmp/paseo at NEW from nixos/pkgs/paseo
 $P check --all       # fmt/lint/typecheck + related tests for every patch
 ```
 
-- Timing tests flake under load: don't run `check` next to a nix build.
+- Allow ~15 min for `check --all`. Server test files run serially.
+  Run separately from Nix builds to keep timing tests stable.
 - Failing test: `$P baseline <pkg> <file>` to split upstream failures
   from ours. An upstream test that conflicts w/ a patch goes in
   `nixos/pkgs/paseo/tests/ignored.json` per `paseo-dev` "5. Check"; never weaken
@@ -218,7 +225,13 @@ $P check --all       # fmt/lint/typecheck + related tests for every patch
 
   ```bash
   nix eval --json -f . nixosConfigs.sauna.config.services.paseo.enforcedSettings > "$art/enforced.json"
-  jq --slurpfile e "$art/enforced.json" '. * $e[0]' ~/.config/paseo/config.json
+  # Project only policy fields. The full config may contain credentials.
+  jq --slurpfile e "$art/enforced.json" '. * $e[0] | {
+    cors: .daemon.cors.allowedOrigins,
+    protected: .daemon.relay.requireProtectedSecurity,
+    plugins: .pluginsEnabled,
+    inject: .daemon.mcp.injectIntoAgents
+  }' ~/.config/paseo/config.json
   ```
 
 ## Phase 4: verify + commit
@@ -226,6 +239,9 @@ $P check --all       # fmt/lint/typecheck + related tests for every patch
 ```bash
 nix build --dry-run --no-link -f . nixosConfigs.sauna.config.system.build.toplevel
 just nix-ci
+just python-ci
+git -C tmp/paseo diff --check <NEW>
+"$scripts/export-patches.sh" --check tmp/paseo <NEW>
 ```
 
 Commits (AGENTS.md conventions; no `Co-Authored-By`):
