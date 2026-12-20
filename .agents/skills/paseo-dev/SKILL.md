@@ -136,11 +136,9 @@ resolve), typechecks protocol/server/app + every touched package, runs
 `vitest related` in every touched vitest package (e2e excluded,
 memory-capped).
 
-Tests run in a CI-like env: PATH is pinned node + gh + ripgrep + the NixOS
-system profile (no user profile: a host-installed `codex` breaks upstream
-tests), and no user git config (commit signing breaks test repos).
-Server and CLI tests also get the pinned `claude-code` for provider
-discovery and idle agent creation.
+A user-installed `codex` and Git commit signing can break upstream tests.
+On NixOS, tests ignore user Git config and use pinned Node, gh, ripgrep and
+the system profile on PATH. Server and CLI tests also use pinned `claude-code`.
 
 `check --all` is green on the current stack, so any failure is new. Run
 `$P baseline <pkg> <file> [-t name]`, which runs it at the release tag and
@@ -152,18 +150,16 @@ env, note it and move on. Fails only at the branch: ours. Bisect w/
 branch. Also run the whole file, not just `-t`: fake-timer suites can fail
 only in file order.
 
-Never edit upstream test files: every edit is a rebase conflict on the
-next upgrade.
+Leave upstream test files unchanged to avoid rebase conflicts.
 
-- Upstream test conflicts w/ our patch: add it to
-  `nixos/pkgs/paseo/tests/ignored.json`. Group exact `tests` by `patch`, `file`
-  and `reason`. Use `"wholeFile": true` only for suites entirely dedicated
-  to a disabled feature.
-  `paseo-dev` runs vitest through a generated, git-excluded wrapper config
-  that excludes/skips these. Each test name includes describe titles +
-  test title joined w/ ` > ` (it.each: each expanded title). A run fails
-  if an entry matches no test or several, its file is gone, or its patch
-  isn't active in `default.nix`, so stale entries surface on upgrades.
+- List conflicting tests in `nixos/pkgs/paseo/tests/ignored.json`. Group by
+  `patch`, `file` and `reason`.
+  - In `tests`, join the `describe` titles and test title with ` > `. List
+    each expanded `it.each` title separately.
+  - Use `"wholeFile": true` in place of `tests` only if every test in the
+    file requires a disabled feature.
+  - The runner rejects missing files and inactive patches. Vitest requires
+    each listed name to match exactly one test in the file.
 - Our behavior: test it only where it adds value, in a new file owned by
   the patch (`<area>.<feature>.test.ts`, top comment
   `// paseo-<name>: ...`). It folds into the patch's commit and exports to
@@ -181,13 +177,11 @@ suites (`npm run test`, full Playwright); they freeze the host.
 Unit tests prove the logic; verify the change in its real environment too.
 Pick by what the patch changes:
 
-- Daemon behavior seen through its config, env, auth, or processes
-  (hardening, credentials, child envs, relay): `nixosTests.paseo`
-  (`nixos/tests/paseo.nix`) runs the packaged daemon, relay, CLI, and nginx
-  in a VM. For a security-relevant patch, add a subtest that drives it
-  from outside (CLI/curl) and mutation-check it: comment out the patch in
-  `default.nix`, the subtest must fail, restore. Run via `$P build` +
-  `$P vmtest` (step 7).
+- For daemon config, env, auth or process changes, run `$P build` and
+  `$P vmtest` (step 7). `nixos/tests/paseo.nix` runs the packaged daemon,
+  relay, CLI and nginx in a container. For security patches, add a subtest
+  using the CLI, curl or the RPC probe. Disable the patch in `default.nix`,
+  verify the subtest fails, then restore the patch.
 - UI: browser visual check, mandatory; see
   [UI work: visual verify](#ui-visual-verify).
 - Pure logic (parsers, git data): unit tests from step 5 are enough.
@@ -199,7 +193,7 @@ $P export            # writes nixos/pkgs/paseo/*.patch + tests/, reports drift
 # new patch: add `./paseo-<feature>.patch` + a 1-2 line comment at the end
 # of `patches` in nixos/pkgs/paseo/default.nix
 $P build             # nix build -f . paseo (~35s server, ~95s webUi, ~2.5m cold)
-$P vmtest            # nixosTests.paseo (~7s test script on sauna)
+$P vmtest            # nixosTests.paseo
 just nix-ci
 ```
 
@@ -319,8 +313,8 @@ $P e2e e2e/browser/agent-<slug>.spec.ts
   exports to `nixos/pkgs/paseo/tests/`.
 - Iterate: edit -> `fixup` -> `e2e` until the screenshots match the agreed
   design. Metro serves source, so no package build in the loop.
-- After `$P build`, check lazy chunks too. Rerun the same spec against the
-  packaged web UI. The harness still starts its own isolated daemon.
+- After `$P build`, search all JS chunks for the test ID. Rerun the spec
+  against the packaged UI with the isolated test daemon.
 
   ```bash
   web=$(nix build -f . paseo.webUi --no-link --print-out-paths)

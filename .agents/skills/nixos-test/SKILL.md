@@ -40,7 +40,8 @@ just python-ci
 
 ## 1. Pick the cheapest test tier for a test
 
-Push pure logic and edge cases down before booting a machine:
+Check package contents in `installCheckPhase`. Test pure logic and edge cases
+before booting a machine.
 
 1. Offline sandbox derivation: rules, routing, config checks, jq/Go/Py unit
    tests, or even a short-lived local daemon (`o11y-alerting-unit.nix` +
@@ -105,9 +106,8 @@ extra effort to refactor and improve existing helpers so all tests benefit.
   (`versitygw` for S3, `lib/o11y-ingest.nix` for self-signed TLS + `htpasswd`).
 - Closure hygiene: copy single fixture files out of large packages via
   `pkgs.runCommand` so full upstream source trees don't enter the test closure.
-- Keep large guest probes in `nixos/tests/fixtures/` and pass store paths and
-  test credential paths as arguments. Check package contents that don't
-  depend on the running system in the package's `installCheckPhase`.
+- Put large guest probes in `nixos/tests/fixtures/`. Pass store paths and
+  credential paths as arguments.
 - Atomic probe output: guest probes/fakes writing files for `wait_for_file`
   must write to `<path>.tmp` and `os.replace` / `mv` so readers never see
   partial JSON.
@@ -130,9 +130,9 @@ extra effort to refactor and improve existing helpers so all tests benefit.
     `machine.fail`.
   - Before asserting "only loopback listeners", assert every expected port is
     present (`ss -Hltun`, numeric `-n`).
-- For disabled RPCs, check advertised capabilities and send the request
-  directly over a working session. A client-side capability check can hide
-  a server that still accepts the request. Assert the server's rejection.
+- A client can block a disabled RPC before the server sees the request.
+  Check the advertised capabilities, then send the RPC directly on a working
+  session and assert that the server rejects the request.
 - Mutation-check regression tests: temporarily break the behavior or revert the
   patch, confirm the new assertion fails, then restore.
 

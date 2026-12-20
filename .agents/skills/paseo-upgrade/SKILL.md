@@ -51,8 +51,8 @@ Ours (read before starting; the docs for each piece live in these files):
 - `nixos/mods/paseo.nix`: extends upstream `nix/module.nix` (imported in
   `nixos/mods/default.nix`); `enforcedSettings` hardening pins, relay
   server, nginx
-- `nixos/tests/paseo.nix` and `nixos/tests/fixtures/paseo-rpc-probe.mjs`
-  cover auth, relay, env, terminals, config merge and lifecycle.
+- `nixos/tests/paseo.nix` runs the container test.
+  `nixos/tests/fixtures/paseo-rpc-probe.mjs` drives the daemon and CLI.
 - `nixos/sauna/default.nix`: `services.paseo` deployment
 - `nixos/pkgs/paseo-relay.nix`: third-party self-hosted relay
 
@@ -84,7 +84,7 @@ npins update paseo                                    # latest stable
 jq -r '.pins.paseo.version' npins/sources.json        # NEW
 just phlippkgs-update paseo-relay                     # relay main HEAD
 
-# Check for patch drift from later fixes made in other worktrees.
+# Other worktrees may have exported fixes missing from phlip9/<OLD>.
 scripts=.agents/skills/paseo-upgrade/scripts
 git -C "$pa" status -sb
 "$scripts/export-patches.sh" --check "$pa" <OLD> phlip9/<OLD>
@@ -126,13 +126,13 @@ Run in parallel subagents:
      (`server.buildPhase` `cp ... compiler-build.js` in `default.nix`, e.g.
      `paseo-precompile-plugins`): diff the replaced module's exports and
      importers OLD..NEW. A missing export only fails at daemon startup.
-   - `nodeModules.buildPhase` runs `npm run postinstall` explicitly because
-     `npmRebuildFlags = [ "--ignore-scripts" ]` skips lifecycle hooks.
-     Diff `scripts/postinstall-patches.mjs` and `patches/*.patch`.
-   - Diff `scripts/trace-daemon.mjs`, CLI entry points and workspace manifests.
-     Check synthetic nft edges against emitted chunks and resolve symlinks
-     before comparing trace paths. Metro embeds realpaths in asset URLs.
-     Check new fonts and images for references to the nodeModules store.
+   - `--ignore-scripts` skips lifecycle hooks. Check that the explicit
+     `npm run postinstall` in `nodeModules.buildPhase` still applies the
+     upstream dependency patches.
+   - Diff CLI entry points. Check the imports injected by `install-server.mjs`
+     against the built chunks. Resolve symlinks before comparing trace paths.
+   - Metro uses real paths in asset URLs. Check new font and image URLs
+     for the `nodeModules` store path.
 
 ## Gate: report
 
@@ -143,9 +143,9 @@ knob): report and STOP. Otherwise continue and report at the end.
 ## Phase 2: patches + package
 
 ```bash
-# If --check passed:
+# If --check passed, reuse the old stack.
 git -C "$pa" switch -c phlip9/<NEW> phlip9/<OLD>
-# If the old branch is missing or stale, run this instead:
+# If the old branch is missing or stale, import the patches instead.
 # "$scripts/import-patches.sh" "$pa" <OLD> phlip9/<NEW>
 git -C "$pa" rebase --onto <NEW> <OLD>     # resolve conflicts per commit
 # drop commits fixed upstream; new patch == new commit w/ subject paseo-<name>
@@ -187,9 +187,6 @@ grep -iE 'deprecat' "$art/test.log" | grep -v '^paseo>'   # CLI deprecations
 grep -E 'Failed to start built-in plugin|"level":(50|60)' "$art/test.log"
 ```
 
-The container test script takes ~7s on sauna once `paseo` is built.
-After mutations, rerun the restored test w/ `--rebuild` on low load.
-
 Patch-level checks once `npins` points at NEW and patches are exported
 (`P=.agents/skills/paseo-dev/scripts/paseo-dev`):
 
@@ -198,8 +195,8 @@ $P reset --force     # fresh tmp/paseo at NEW from nixos/pkgs/paseo
 $P check --all       # fmt/lint/typecheck + related tests for every patch
 ```
 
-- Allow ~15 min for `check --all`. Server test files run serially.
-  Run separately from Nix builds to keep timing tests stable.
+- Nix builds can cause timing tests to fail. Run `check --all` separately
+  and allow ~15 min.
 - Failing test: `$P baseline <pkg> <file>` to split upstream failures
   from ours. An upstream test that conflicts w/ a patch goes in
   `nixos/pkgs/paseo/tests/ignored.json` per `paseo-dev` "5. Check"; never weaken
@@ -212,9 +209,9 @@ $P check --all       # fmt/lint/typecheck + related tests for every patch
 - New default-on features/providers/insecure defaults: pin them off in
   `enforcedSettings` (`nixos/mods/paseo.nix`) if a config knob exists,
   else patch.
-- New security-relevant patch or pin -> add a VM subtest. Mutation-check
-  it: comment out the patch, test must fail, restore. Also do this for
-  existing security patches that needed a non-trivial rebase.
+- Add a container subtest for each new security patch or pin. For new
+  or substantially rebased patches, disable the patch and verify the
+  subtest fails. Restore the patch and rerun with `--rebuild` on low load.
 - Never weaken the `/api/status` 401 and relay password subtests: if
   `PASEO_PASSWORD_FILE` falls out of `DAEMON_SETTING_ENV_KEYS`, auth is
   silently disabled and only these catch it.
@@ -225,7 +222,7 @@ $P check --all       # fmt/lint/typecheck + related tests for every patch
 
   ```bash
   nix eval --json -f . nixosConfigs.sauna.config.services.paseo.enforcedSettings > "$art/enforced.json"
-  # Project only policy fields. The full config may contain credentials.
+  # config.json may contain credentials. Print only policy fields.
   jq --slurpfile e "$art/enforced.json" '. * $e[0] | {
     cors: .daemon.cors.allowedOrigins,
     protected: .daemon.relay.requireProtectedSecurity,

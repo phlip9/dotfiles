@@ -115,8 +115,7 @@ test_at() {
     fi
   fi
   local bin_path=$test_path
-  # Upstream CI installs Claude for provider discovery. Server tests check
-  # its version and CLI logs-json.test.ts creates an idle Claude agent.
+  # Server tests check Claude's version. CLI tests start an idle Claude agent.
   if [[ $dir == "$wt/packages/cli" || $dir == "$wt/packages/server" ]]; then
     local claude
     claude=$(nix build -f "$dot" claude-code --no-link --print-out-paths)
@@ -412,8 +411,7 @@ cmd_check() {
 vitest_config_arg() {
   local package=$1 dir=$wt/packages/$1 prefix=packages/$1/ entries
   [[ -f $ignored_json ]] || return 0
-  # Only explicit wholeFile groups may exclude a suite. A missing or
-  # empty tests array must never widen an exclusion after an upgrade.
+  # A missing or empty tests list must never skip the whole file.
   entries=$(jq -e --arg prefix "$prefix" '[
     .[] | select(.file | startswith($prefix)) | .file |= ltrimstr($prefix)
     | if .wholeFile == true and (has("tests") | not) then .
