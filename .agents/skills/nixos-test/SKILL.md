@@ -105,6 +105,9 @@ extra effort to refactor and improve existing helpers so all tests benefit.
   (`versitygw` for S3, `lib/o11y-ingest.nix` for self-signed TLS + `htpasswd`).
 - Closure hygiene: copy single fixture files out of large packages via
   `pkgs.runCommand` so full upstream source trees don't enter the test closure.
+- Keep large guest probes in `nixos/tests/fixtures/` and pass store paths and
+  test credential paths as arguments. Check package contents that don't
+  depend on the running system in the package's `installCheckPhase`.
 - Atomic probe output: guest probes/fakes writing files for `wait_for_file`
   must write to `<path>.tmp` and `os.replace` / `mv` so readers never see
   partial JSON.

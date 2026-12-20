@@ -51,8 +51,8 @@ Ours (read before starting; the docs for each piece live in these files):
 - `nixos/mods/paseo.nix`: extends upstream `nix/module.nix` (imported in
   `nixos/mods/default.nix`); `enforcedSettings` hardening pins, relay
   server, nginx
-- `nixos/tests/paseo.nix`: VM test (auth, relay, env, terminals, config
-  merge, lifecycle)
+- `nixos/tests/paseo.nix` and `nixos/tests/fixtures/paseo-rpc-probe.mjs`
+  cover auth, relay, env, terminals, config merge and lifecycle.
 - `nixos/sauna/default.nix`: `services.paseo` deployment
 - `nixos/pkgs/paseo-relay.nix`: third-party self-hosted relay
 
