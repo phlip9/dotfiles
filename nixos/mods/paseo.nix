@@ -22,7 +22,7 @@ let
   daemonListen = hostPort cfg.listenAddress cfg.port;
   relayListen = hostPort cfg.relayServer.listenAddress cfg.relayServer.port;
 
-  # Both vhosts share TLS policy. Only the daemon proxies all paths.
+  # Apply the same TLS policy and upload limit to both vhosts.
   mkVhost = locations: {
     inherit (cfg.nginx) forceSSL enableACME;
     inherit locations;
@@ -237,8 +237,8 @@ in
         LoadCredential = lib.mkIf (cfg.auth.passwordFile != null) [
           "daemon-password:${cfg.auth.passwordFile}"
         ];
-        # Upstream sets the paseo user's home to dataDir. Custom system
-        # users need an explicit home to avoid the /var/empty default.
+        # Upstream sets home to dataDir for paseo. Other system users
+        # default to /var/empty, so set their home explicitly.
         WorkingDirectory = lib.mkForce user.home;
       };
     };

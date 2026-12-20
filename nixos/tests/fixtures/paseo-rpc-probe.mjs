@@ -1,6 +1,5 @@
-// Probe the packaged daemon, CLI, nginx and relay inside the Paseo test.
-// Overlap HTTP checks with startup and reuse one direct WebSocket session
-// for RPCs, plugin checks and launching the agent and terminal fixtures.
+// Probe the daemon over HTTP and WebSocket. Test the CLI through the relay.
+// Password verification blocks the daemon, so reuse one direct RPC session.
 // see: nixos/tests/paseo.nix
 
 import assert from "node:assert/strict";
@@ -14,7 +13,6 @@ const PASSWORD = readFileSync(PASSWORD_FILE, "utf8").trim();
 const DAEMON_HTTP = "http://[::1]:6767";
 const execFileAsync = promisify(execFile);
 
-// Use the client and builtin list shipped with this daemon.
 const { DaemonAuthenticationError, DaemonClient } = await import(
   `${packages}/client/dist/daemon-client.js`
 );
@@ -25,7 +23,7 @@ const { builtinPlugins } = await import(
   `${packages}/server/dist/server/server/plugins/builtin/index.js`
 );
 
-// Allow absolute URLs for nginx and relative paths for the direct daemon.
+// Relative paths go directly to the daemon. Use absolute URLs for nginx.
 function request(path, options = {}, timeoutMs = 10_000) {
   return fetch(new URL(path, DAEMON_HTTP), {
     ...options,
@@ -33,7 +31,7 @@ function request(path, options = {}, timeoutMs = 10_000) {
   });
 }
 
-// Wait for the agent or shell to publish a complete marker.
+// A marker can exist before the first write. Wait for data.
 async function waitForFile(path, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -47,7 +45,7 @@ async function waitForFile(path, timeoutMs = 15_000) {
   throw new Error(`Timed out waiting for non-empty file: ${path}`);
 }
 
-// Wait for HTTP readiness before checking routes and WebSockets.
+// HTTP can serve requests before the WebSocket endpoint accepts clients.
 async function waitForHealth(timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
   let lastErr;
@@ -64,7 +62,7 @@ async function waitForHealth(timeoutMs = 45_000) {
   throw new Error(`Daemon health timed out: ${String(lastErr)}`);
 }
 
-// Wait for wsServer to finish built-in plugin load (503 at start).
+// WebSocket upgrades can return 503 while builtins load.
 async function connectDirect(timeoutMs = 25_000) {
   const deadline = Date.now() + timeoutMs;
   let lastErr;
@@ -89,8 +87,7 @@ async function connectDirect(timeoutMs = 25_000) {
   throw new Error(`Direct connect timed out: ${String(lastErr)}`);
 }
 
-// Verify HTTP auth, CORS allowlist, and nginx web UI proxy while the
-// daemon finishes loading built-in plugins.
+// Check auth and CORS directly and fetch the web UI through nginx.
 async function assertHttpAndNginx() {
   const [unauth, authed, badCors, goodCors, webUi] = await Promise.all([
     request("/api/status"),
@@ -109,7 +106,6 @@ async function assertHttpAndNginx() {
   assert.equal(statusBody.passwordConfigured, true);
   assert.equal(statusBody.passwordManagedByEnv, true);
 
-  // Only the env-provided web UI origin may make CORS requests.
   assert.equal(badCors.status, 200);
   assert.equal(
     badCors.headers.get("access-control-allow-origin"),
@@ -126,8 +122,7 @@ async function assertHttpAndNginx() {
   assert.match(html, /<html/i);
 }
 
-// Exercise the packaged CLI wrapper, CLI PASEO_PASSWORD_FILE patch, and
-// valid-password Noise NK relay auth in a single CLI invocation.
+// Unset the inline password so the CLI must read the file to log in via relay.
 async function assertCliRelayAuth(pairingUrl) {
   const env = { ...process.env, PASEO_PASSWORD_FILE: PASSWORD_FILE };
   delete env.PASEO_PASSWORD;
@@ -139,8 +134,7 @@ async function assertCliRelayAuth(pairingUrl) {
   JSON.parse(stdout);
 }
 
-// Verify relay client auth rejects missing/wrong passwords. Retries
-// transient connect failures while relay-control finishes attaching.
+// Retry relay startup errors. Require the exact auth rejection.
 async function assertRelayAuthRejected(
   pairingUrl,
   password,
@@ -178,10 +172,10 @@ async function assertRelayAuthRejected(
   );
 }
 
-// Check the complete catalog and independently pin the excluded IDs.
+// A packaging error could restore a disabled builtin in both lists.
+// Check excluded IDs independently of the packaged catalog.
 async function assertBuiltinsLoaded(client) {
   const catalog = await client.getPluginCatalog();
-  // Builtins run independently of the global plugin switch.
   for (const id of [
     "cloudflared-tunnel", "tailscale-funnel", "omp-usage-source",
   ]) {
@@ -193,7 +187,7 @@ async function assertBuiltinsLoaded(client) {
   );
 }
 
-// Exercise source installs and both registry RPCs.
+// Blocking installs must also block registry lookups.
 async function assertPluginInstallsDisabled(client) {
   await Promise.all([
     assert.rejects(
@@ -211,7 +205,7 @@ async function assertPluginInstallsDisabled(client) {
   ]);
 }
 
-// File auth must survive config reloads and live password edits.
+// Reloading config must leave the password under systemd control.
 async function assertManagedPassword(client) {
   await client.reloadDaemonConfig();
   for (const password of [null, "changed-password"]) {
@@ -226,7 +220,7 @@ async function assertManagedPassword(client) {
   assert.equal(resp.status, 401);
 }
 
-// Check the server even when our client hides unsupported actions.
+// Bypass the client's feature check to verify the server rejects the RPC.
 async function assertSharingDisabled(client) {
   const features = client.getLastServerInfoMessage().features;
   for (const key of [
@@ -242,14 +236,14 @@ async function assertSharingDisabled(client) {
     }),
     /Network tunnel is not available/,
   );
-  // Stale config must not activate pre-auth external MCP/OAuth routes.
+  // The fixture enables external MCP and OAuth in config.json.
   for (const path of ["/mcp", "/mcp/agents", "/oauth/register"]) {
     const resp = await request(path, { method: "POST" }, 5_000);
     assert.equal(resp.status, 404, path);
   }
 }
 
-// Keep inspection available while blocking provider self-updates.
+// Provider inspection must still work with updates disabled.
 async function assertProviderUpdatesDisabled(client) {
   const [inspect, check, update] = await Promise.all([
     client.inspectProviderInstallation("claude"),
@@ -264,7 +258,7 @@ async function assertProviderUpdatesDisabled(client) {
   assert.match(update.error ?? "", /Provider updates are disabled/);
 }
 
-// The env probe records both shell environments and exits before ACP init.
+// The fake agent records its env and exits before ACP initialization.
 async function spawnAgentEnvProbe(client) {
   const project = await client.openProject("/tmp/paseo-agent-env");
   assert.ok(
@@ -284,8 +278,7 @@ async function spawnAgentEnvProbe(client) {
   await waitForFile("/tmp/paseo-agent-env/login-env");
 }
 
-// Single workspace terminal covering PTY I/O, capture, env inheritance,
-// and a detached child left alive for the daemon stop cgroup check.
+// Leave the PTY shell and a detached child alive for the driver's stop test.
 async function runTerminalProbe(client) {
   const cwd = "/tmp/paseo-terminal-test";
   const project = await client.openProject(cwd);
@@ -334,7 +327,7 @@ async function runTerminalProbe(client) {
   );
 }
 
-// Check password policy before sharing the session across independent probes.
+// Finish the config reload before running other RPCs on this session.
 async function runWsChecks() {
   const client = await connectDirect();
   try {
@@ -346,15 +339,13 @@ async function runWsChecks() {
         pairing.url.startsWith("http://paseo.test/#offer="),
       `unexpected pairing url: ${pairing.url}`,
     );
-    // Offers pin clients to replay-protected (Noise NK) relay sessions.
     const rawOffer = pairing.url.split("#offer=", 2)[1];
     const offer = JSON.parse(
       Buffer.from(rawOffer, "base64url").toString("utf8"),
     );
     assert.equal(offer.minimumSecurityMode, "protected");
 
-    // Gate the single-shot CLI call on `password_required` so
-    // relay-control is guaranteed attached before the CLI connects.
+    // The CLI has no retry. password_required proves the relay is ready.
     const relayReadyAndCli = assertRelayAuthRejected(
       pairing.url,
       undefined,
@@ -385,6 +376,4 @@ async function runWsChecks() {
 }
 
 await waitForHealth();
-
-// Overlap HTTP/CORS/nginx checks w/ built-in plugin load + WS checks.
 await Promise.all([assertHttpAndNginx(), runWsChecks()]);

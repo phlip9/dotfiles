@@ -434,7 +434,7 @@ in
     relay = {
       mode = "remote";
       host = "relay.paseo.phlip9.com";
-      # Override any stale pairing endpoint and TLS mode in config.json.
+      # Pin both values so stale config.json settings cannot change pairing.
       publicEndpoint = "relay.paseo.phlip9.com:443";
       publicUseTls = true;
     };

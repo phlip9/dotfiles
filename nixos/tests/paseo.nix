@@ -3,10 +3,8 @@
 #   paseo CLI / probe --WS/HTTP--> paseo.service (bash -lc, LoadCredential)
 #                     --nginx----> paseo-relay.service (Noise NK E2EE)
 #
-# Verifies systemd/user-session wiring, enforced config merging, precompiled
-# built-in plugins, disabled plugin installs/provider updates, env inheritance
-# and secret scrubbing across agents + terminals, relay password auth, and
-# cgroup cleanup on stop.
+# The guest probe checks daemon policy and starts an agent and a terminal.
+# The driver checks their envs, cgroup cleanup and config merges on restart.
 # see: nixos/tests/fixtures/paseo-rpc-probe.mjs
 {
   name = "paseo";
@@ -49,8 +47,7 @@
         mv "login-env.$$" login-env
       '';
 
-      # Pre-existing, UI-managed config.json, like sauna's. Includes stale
-      # CORS, external MCP and plugin settings that conflict w/ our policy.
+      # Seed conflicting UI settings to test policy on an existing install.
       seedConfig = pkgs.writeText "paseo-seed-config.json" (
         builtins.toJSON {
           version = 1;
@@ -295,16 +292,13 @@
                 timeout=CMD_TIMEOUT,
             )
 
-        # --- HTTP/CORS/nginx, RPCs, plugins, agent/terminal, relay auth --- #
-
         with subtest("daemon HTTP, RPCs, plugins, terminal, and relay auth"):
-            # Launch immediately so Node module import overlaps w/ paseo-server
-            # cold start; the probe waits for /api/health and WS readiness.
+            # The probe waits for readiness, so Node can load during startup.
             machine.succeed(
                 f"paseo-rpc-probe {PASSWORD_FILE}", timeout=UP_TIMEOUT
             )
 
-            # Local CLI gets passwordless owner access via private IPC.
+            # The owner socket grants passwordless access. Check both modes.
             owner_dir = f"{runtime_dir}/paseo"
             perms = machine.succeed(
                 f"stat -c %a:%U {owner_dir} {owner_dir}/owner-*.sock",
