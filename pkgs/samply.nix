@@ -11,11 +11,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
   src = fetchFromGitHub {
     owner = "mstange";
     repo = "samply";
-    rev = "478d863d35e2917ddc3a555794a061cae13ec546";
-    hash = "sha256-c8THY2bUmUnCtgzzfAJTa3aJn2AXobIA8/Iq33OfNQw=";
+    rev = "0827c70836c30697aca6adec0c038ed9e2fe78a1";
+    hash = "sha256-KkG088vTGKtqOMBoBe+4GrKlyy1arUEWaCgWD/KFzQs=";
   };
 
-  cargoHash = "sha256-pncRQ0ZCw7ZUZvxZ9mSaZA8kOrvM1oQwHAG+6eQ6K0c=";
+  cargoHash = "sha256-Jn/iihxhCbWJCGcP2AuR588p5bY+DFD9iz7T7cn/e9o=";
 
   cargoBuildFlags = "-p samply --bin samply";
 

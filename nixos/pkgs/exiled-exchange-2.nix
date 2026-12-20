@@ -13,11 +13,11 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "exiled-exchange-2";
-  version = "0.16.5";
+  version = "1.0.104";
 
   src = fetchurl {
     url = "https://github.com/Kvan7/Exiled-Exchange-2/releases/download/v${finalAttrs.version}/Exiled-Exchange-2-${finalAttrs.version}.AppImage";
-    hash = "sha256-tBDbGqngR2x8RDKdE9EeaufJ/mhk68kM6CNJ2UV/qGw=";
+    hash = "sha256-P6Rr0jtXna3up4A0bQtVuJwF6jMqozMjUKo0ULJ7eZY=";
   };
 
   passthru = {
@@ -25,7 +25,11 @@ stdenv.mkDerivation (finalAttrs: {
       inherit (finalAttrs) pname src version;
     };
 
-    updateScript = nix-update-script { };
+    # Upstream pushes stray non-release tags (ex: `mytag-1234`); only follow
+    # published GitHub releases.
+    updateScript = nix-update-script {
+      extraArgs = [ "--use-github-releases" ];
+    };
   };
 
   dontUnpack = true;
