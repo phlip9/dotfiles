@@ -120,15 +120,21 @@ let
     else
       map parseSection rawSections;
 
+  # Share parsed file sections between scope selection and coverage checks.
+  parsedPatches = map (patch: {
+    inherit patch;
+    sections = parsePatchSections patch;
+  }) patches;
+
   # Pure-Nix unified diff slicer: keep only file sections matching `pred` so
   # multi-workspace patches only invalidate the affected sub-derivations.
   slicePatches =
     scope: pred:
     lib.filter (sliced: sliced != null) (
       map (
-        patch:
+        { patch, sections }:
         let
-          kept = lib.filter (sec: lib.any pred sec.files) (parsePatchSections patch);
+          kept = lib.filter (sec: lib.any pred sec.files) sections;
         in
         if kept == [ ] then
           null
@@ -136,7 +142,7 @@ let
           builtins.toFile "${scope}-${builtins.baseNameOf (toString patch)}" (
             lib.concatMapStrings (sec: sec.text) kept
           )
-      ) patches
+      ) parsedPatches
     );
 
   # Derive a sub-derivation's filtered `src`, sliced `patches`, and path
@@ -243,13 +249,10 @@ let
         webUiScope.matchesPath
       ];
       matchingScopes = relPath: map (pred: pred relPath) scopePreds;
-      isKnown =
-        relPath:
-        lib.any (matched: matched) (matchingScopes relPath)
-        || lib.hasPrefix ".artifacts/" relPath;
+      isKnown = relPath: lib.any (pred: pred relPath) scopePreds;
       allSections = lib.concatMap (
-        patch: map (sec: sec // { inherit patch; }) (parsePatchSections patch)
-      ) patches;
+        { patch, sections }: map (sec: sec // { inherit patch; }) sections
+      ) parsedPatches;
       unmatched = lib.unique (
         lib.filter (relPath: !(isKnown relPath)) (
           lib.concatMap (sec: sec.files) allSections
@@ -367,7 +370,8 @@ let
       mkdir -p "$out"
       cp -a . "$out/"
       chmod -R u+w "$out"
-      ${lib.getExe python3} ${./prune-lockfile.py} "$out"
+      ${lib.getExe python3} ${./prune-lockfile.py} "$out" \
+        ${lib.escapeShellArgs droppedWorkspaces}
     '';
     dontFixup = true;
   };
@@ -560,6 +564,21 @@ let
       runHook postInstall
     '';
 
+    # Check the installed tree, including assets outside the traced graph.
+    doInstallCheck = true;
+    installCheckPhase = ''
+      runHook preInstallCheck
+      shopt -s nullglob globstar
+      compilers=(
+        "$out"/lib/paseo/**/node_modules/{esbuild,@esbuild,typescript,@typescript/native-preview*}
+      )
+      if (( ''${#compilers[@]} )); then
+        printf 'build-only compiler in runtime: %s\n' "''${compilers[@]}" >&2
+        exit 1
+      fi
+      runHook postInstallCheck
+    '';
+
     dontStrip = true;
   };
 
@@ -672,36 +691,12 @@ runCommand "${pname}-${version}"
     };
   }
   ''
-    mkdir -p "$out/bin"
-
-    # Mirror server's layout w/ symlinks and attach the separately-built webUi
-    # at packages/server/dist/server/web-ui (used by nixosTests.paseo and tools).
-    linkChildrenExcept() {
-      local src_dir=$1 dst_dir=$2 skip=''${3:-}
-      mkdir -p "$dst_dir"
-      (
-        shopt -s dotglob nullglob
-        for entry in "$src_dir"/*; do
-          base=$(basename "$entry")
-          [ "$base" = "$skip" ] && continue
-          ln -s "$entry" "$dst_dir/$base"
-        done
-      )
-    }
-
-    linkChildrenExcept "${server}/lib/paseo" "$out/lib/paseo" packages
-    linkChildrenExcept "${server}/lib/paseo/packages" "$out/lib/paseo/packages" server
-    linkChildrenExcept "${server}/lib/paseo/packages/server" "$out/lib/paseo/packages/server" dist
-    linkChildrenExcept "${server}/lib/paseo/packages/server/dist" "$out/lib/paseo/packages/server/dist" server
-    linkChildrenExcept "${server}/lib/paseo/packages/server/dist/server" "$out/lib/paseo/packages/server/dist/server"
-    ln -s "${webUi}" "$out/lib/paseo/packages/server/dist/server/web-ui"
+    mkdir -p "$out/bin" "$out/lib"
+    ln -s "${server}/lib/paseo" "$out/lib/paseo"
 
     # Keep Paseo's runtime mode separate from NODE_ENV (which belongs to agents).
-    # Known non-issue for our NixOS setup: `PASEO_WEB_UI_DIST_DIR` takes
-    # precedence over persisted `features.webUi.distDir`, and CLI-launched
-    # daemons (`paseo daemon start/restart/run`) resolve `${server}` directly
-    # without `web-ui`. NixOS runs `paseo-server` via systemd w/o persisted
-    # `distDir`.
+    # Only the systemd entry point defaults to the packaged web UI.
+    # This env takes precedence over features.webUi.distDir in config.json.
     makeWrapper ${lib.getExe' nodejs_22 "node"} "$out/bin/paseo-server" \
       --add-flags "${server}/lib/paseo/packages/server/dist/scripts/supervisor-entrypoint.js" \
       --set PASEO_NODE_ENV production \

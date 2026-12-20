@@ -8,16 +8,9 @@ to ~950 MiB without requiring fragile patches against `package-lock.json`.
 """
 
 import json
-import shutil
 import sys
 from pathlib import Path
 from typing import Any
-
-# Workspaces never built or loaded by the NixOS daemon, CLI, or web UI.
-DROP_WORKSPACES: set[str] = {
-    "packages/website",
-    "packages/desktop",
-}
 
 # Dev/test/lint/CI/deploy tools unused during Nix production builds.
 # Keep expo-gradle-jvmargs (referenced by packages/app/app.config.js plugins).
@@ -25,7 +18,6 @@ DROP_DEV_DEPS: set[str] = {
     "@playwright/test",
     "@testing-library/dom",
     "@testing-library/react",
-    "@testing-library/react-native",
     "@types/jest",
     "@vitest/browser",
     "@vitest/browser-playwright",
@@ -144,12 +136,14 @@ def resolve_dep(
             prefix = ""
 
 
-def prune_workspace_manifest(ws_key: str, manifest: dict[str, Any]) -> bool:
+def prune_workspace_manifest(
+    ws_key: str, manifest: dict[str, Any], dropped_workspaces: set[str]
+) -> bool:
     """Drop pruned workspaces and dev/runtime deps from a workspace manifest."""
     changed = False
     if ws_key == "" and isinstance(manifest.get("workspaces"), list):
         filtered_ws = [
-            ws for ws in manifest["workspaces"] if ws not in DROP_WORKSPACES
+            ws for ws in manifest["workspaces"] if ws not in dropped_workspaces
         ]
         if len(filtered_ws) != len(manifest["workspaces"]):
             manifest["workspaces"] = filtered_ws
@@ -186,18 +180,12 @@ def write_json(path: Path, data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def prune(root: Path) -> None:
+def prune(root: Path, dropped_workspaces: set[str]) -> None:
     """Prune workspace manifests and reachability-GC package-lock.json."""
-    # 1. Remove dropped workspace directories.
-    for ws in DROP_WORKSPACES:
-        ws_dir = root / ws
-        if ws_dir.exists():
-            shutil.rmtree(ws_dir)
-
-    # 2. Prune root and remaining workspace package.json files.
+    # default.nix already filtered the excluded directories from the source.
     root_pkg_path = root / "package.json"
     root_pkg: dict[str, Any] = json.loads(root_pkg_path.read_text("utf-8"))
-    prune_workspace_manifest("", root_pkg)
+    prune_workspace_manifest("", root_pkg, dropped_workspaces)
     write_json(root_pkg_path, root_pkg)
 
     for ws in root_pkg.get("workspaces", []):
@@ -205,20 +193,20 @@ def prune(root: Path) -> None:
         if not ws_pkg_path.is_file():
             continue
         ws_pkg: dict[str, Any] = json.loads(ws_pkg_path.read_text("utf-8"))
-        if prune_workspace_manifest(ws, ws_pkg):
+        if prune_workspace_manifest(ws, ws_pkg, dropped_workspaces):
             write_json(ws_pkg_path, ws_pkg)
 
-    # 3. Sync workspace entries in package-lock.json and run reachability GC.
+    # Sync workspace entries in package-lock.json and run reachability GC.
     lock_path = root / "package-lock.json"
     lock: dict[str, Any] = json.loads(lock_path.read_text("utf-8"))
     pkgs: dict[str, dict[str, Any]] = lock["packages"]
 
-    for ws in DROP_WORKSPACES:
+    for ws in dropped_workspaces:
         pkgs.pop(ws, None)
 
     for key, meta in pkgs.items():
         if "node_modules" not in key:
-            prune_workspace_manifest(key, meta)
+            prune_workspace_manifest(key, meta, dropped_workspaces)
 
     # Keep every remaining workspace entry AND its `node_modules/<name>` symlink
     # entry (npm ci expects link entries even for leaf workspaces like app/cli).
@@ -252,7 +240,7 @@ def prune(root: Path) -> None:
                 target_meta = pkgs[target]
                 if target_meta.get("link"):
                     resolved = target_meta.get("resolved")
-                    if resolved in DROP_WORKSPACES:
+                    if resolved in dropped_workspaces:
                         continue
                     reachable.add(target)
                     if (
@@ -291,5 +279,4 @@ def prune(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    target_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.cwd()
-    prune(target_dir)
+    prune(Path(sys.argv[1]), set(sys.argv[2:]))
