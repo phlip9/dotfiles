@@ -127,6 +127,9 @@ extra effort to refactor and improve existing helpers so all tests benefit.
     `machine.fail`.
   - Before asserting "only loopback listeners", assert every expected port is
     present (`ss -Hltun`, numeric `-n`).
+- For disabled RPCs, check advertised capabilities and send the request
+  directly over a working session. A client-side capability check can hide
+  a server that still accepts the request. Assert the server's rejection.
 - Mutation-check regression tests: temporarily break the behavior or revert the
   patch, confirm the new assertion fails, then restore.
 
