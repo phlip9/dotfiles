@@ -165,6 +165,7 @@ in
 
     services.niks3 = {
       enable = true;
+      serverPackage = phlipPkgsNixos.niks3-server;
       httpAddr = "[::1]:5751";
       cacheUrl = cfg.cache.url;
 

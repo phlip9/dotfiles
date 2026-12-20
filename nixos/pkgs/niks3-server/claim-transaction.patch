@@ -1,0 +1,23 @@
+--- a/server/uploads.go
++++ b/server/uploads.go
+@@ -559,11 +559,2 @@ func (s *Service) claimNarinfos(
+-	// A push that wins every key outright needs no transaction.
+-	answer, err := pg.New(s.Pool).ClaimNarinfos(ctx, params)
+-	if err == nil {
+-		return decodeClaim(answer)
+-	}
+-
+-	var pgError *pgconn.PgError
+-	if !errors.As(err, &pgError) || pgError.Code != claimNeedsTransaction {
+-		return nil, claimError(err)
+-	}
+-
++	// An overlapping push is normal. Claim in one transaction so Postgres
++	// never needs to abort a speculative insert and report NK301.
+@@ -579 +570 @@ func (s *Service) claimNarinfos(
+-	answer, err = pg.New(tx).ClaimNarinfos(ctx, params)
++	answer, err := pg.New(tx).ClaimNarinfos(ctx, params)
+@@ -602,3 +592,0 @@ func (s *Service) claimNarinfos(
+-// claimNeedsTransaction is the SQLSTATE claim_narinfos fails with.
+-const claimNeedsTransaction = "NK301"
+-
