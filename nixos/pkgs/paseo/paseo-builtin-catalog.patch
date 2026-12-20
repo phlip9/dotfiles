@@ -1,12 +1,12 @@
 diff --git a/packages/server/src/server/plugins/builtin/index.ts b/packages/server/src/server/plugins/builtin/index.ts
-index 2f5558c9d..18f8a979d 100644
+index 2f5558c9d..6c3c5569c 100644
 --- a/packages/server/src/server/plugins/builtin/index.ts
 +++ b/packages/server/src/server/plugins/builtin/index.ts
 @@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
  import path from "node:path";
  import { fileURLToPath } from "node:url";
  
-+// pluginsEnabled does not cover builtins. Omit public tunnel providers.
++// Builtins load even when pluginsEnabled is false.
  export const builtinPlugins = [
    "antigravity-provider",
    "claude-usage-source",

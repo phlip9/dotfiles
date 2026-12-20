@@ -30,8 +30,7 @@ let
   # Single ordered list of downstream patches. `patch-list.sh` (used by
   # paseo-dev and paseo-upgrade) reads `paseo.patches` directly.
   patches = [
-    # Load file auth at startup and scrub password envs before spawning
-    # agents and terminals. Reloads use the startup snapshot.
+    # Read PASEO_PASSWORD_FILE and strip both password vars from child envs.
     ./paseo-password-file.patch
     # Hard-disable the Paseo Cloud hub control channel, which attaches
     # pre-admitted sockets that bypass the daemon password.
@@ -120,7 +119,7 @@ let
     else
       map parseSection rawSections;
 
-  # Share parsed file sections between scope selection and coverage checks.
+  # Parse each patch once for slicing and coverage checks.
   parsedPatches = map (patch: {
     inherit patch;
     sections = parsePatchSections patch;
@@ -174,7 +173,7 @@ let
               lib.hasSuffix ".test.ts" baseName
               || lib.hasSuffix ".test.tsx" baseName
               || lib.hasSuffix "-test.ts" baseName
-              # Upstream tsconfigs include fixtures that import pruned vitest.
+              # tsc includes these fixtures, but we prune their vitest dep.
               || baseName == "test-fixtures"
               || relPath == "packages/server/src/server/agent/timeline/testing.ts"
               || builtins.elem baseName [
@@ -311,7 +310,7 @@ let
         if (name && name.startsWith("@getpaseo/")) {
           fs.symlinkSync("../../packages/" + dir, "node_modules/" + name);
         } else if (name === "react-native-enriched-markdown") {
-          // Unscoped workspace vendored by Paseo since v0.22.
+          // Unscoped workspace links sit one level closer to packages/.
           fs.symlinkSync("../packages/" + dir, "node_modules/" + name);
         }
       }
@@ -405,7 +404,7 @@ let
 
     dontNpmBuild = true;
 
-    # Apply upstream dependency patches despite --ignore-scripts.
+    # --ignore-scripts skips upstream's dependency patches.
     buildPhase = ''
       runHook preBuild
       npm run postinstall
@@ -564,7 +563,7 @@ let
       runHook postInstall
     '';
 
-    # Check the installed tree, including assets outside the traced graph.
+    # Asset globs can copy compilers that the runtime trace excludes.
     doInstallCheck = true;
     installCheckPhase = ''
       runHook preInstallCheck
@@ -641,8 +640,8 @@ let
       ${copySharedScript}
       ${linkNodeModulesScript}
 
-      # Metro builds asset URLs from realpaths. Keep router icons and
-      # KaTeX fonts workspace-relative so they never reference nodeModules.
+      # Metro embeds real paths in asset URLs. Copy router icons and KaTeX
+      # fonts locally to keep the nodeModules store path out of the bundle.
       for pkg in expo-router katex; do
         rm "node_modules/$pkg"
         cp -a "${nodeModules}/node_modules/$pkg" "node_modules/$pkg"
@@ -695,8 +694,8 @@ runCommand "${pname}-${version}"
     ln -s "${server}/lib/paseo" "$out/lib/paseo"
 
     # Keep Paseo's runtime mode separate from NODE_ENV (which belongs to agents).
-    # Only the systemd entry point defaults to the packaged web UI.
-    # This env takes precedence over features.webUi.distDir in config.json.
+    # Only paseo-server sets PASEO_WEB_UI_DIST_DIR, which overrides
+    # features.webUi.distDir in config.json.
     makeWrapper ${lib.getExe' nodejs_22 "node"} "$out/bin/paseo-server" \
       --add-flags "${server}/lib/paseo/packages/server/dist/scripts/supervisor-entrypoint.js" \
       --set PASEO_NODE_ENV production \

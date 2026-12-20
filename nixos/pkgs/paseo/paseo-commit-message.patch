@@ -148,7 +148,7 @@ index f693c2a36..960299257 100644
  
  function NativeCanvasSlabLayer({
 diff --git a/packages/app/src/git/diff-document/surface.web.tsx b/packages/app/src/git/diff-document/surface.web.tsx
-index 8ad1d9a2b..53595cb9a 100644
+index 8ad1d9a2b..b2e8b8bee 100644
 --- a/packages/app/src/git/diff-document/surface.web.tsx
 +++ b/packages/app/src/git/diff-document/surface.web.tsx
 @@ -110,6 +110,12 @@ export function DiffSurface(props: DiffSurfaceProps) {
@@ -168,7 +168,7 @@ index 8ad1d9a2b..53595cb9a 100644
    useLayoutEffect(() => {
      const previous = previousModelRef.current;
      const scroll = scrollRef.current;
-+    // Save container offsets across remounts, but anchor in diff coordinates.
++    // Saved offsets include the header. Diff positions start below the header.
 +    const inset = leadingRef.current?.offsetHeight ?? 0;
 +    const documentTop = scroll ? scroll.scrollTop - inset : -1;
      const pendingRestore = pendingScrollRestoreRef.current;
@@ -433,7 +433,7 @@ index 9623a3117..da2cc06e9 100644
 +  }, [capabilityMissing, commit, commitFiles, commitsError, commitsLoading, fileDiffResults]);
  }
 diff --git a/packages/app/src/panels/diff-panel-content.tsx b/packages/app/src/panels/diff-panel-content.tsx
-index b8cfbd30f..494002825 100644
+index b8cfbd30f..5d77de44f 100644
 --- a/packages/app/src/panels/diff-panel-content.tsx
 +++ b/packages/app/src/panels/diff-panel-content.tsx
 @@ -8,6 +8,7 @@ import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -444,7 +444,7 @@ index b8cfbd30f..494002825 100644
  import { DiffDocument, useDiffScrollStateRef } from "@/git/diff-document";
  import { ChangesSurface, DiffLayoutToggle, resolveDiffLayout } from "@/git/diff-pane";
  import { useCommitDiffFiles } from "@/git/use-diff-files";
-@@ -150,13 +151,18 @@ export function CommitDiffPanel() {
+@@ -150,13 +151,17 @@ export function CommitDiffPanel() {
    const panelPreferences = useDiffPanelPreferences();
    invariant(target.kind === "commit_diff", "CommitDiffPanel requires commit_diff target");
    const diffScrollStateRef = useDiffScrollStateRef(`${serverId}:${cwd ?? ""}:${target.sha}`);
@@ -456,7 +456,6 @@ index b8cfbd30f..494002825 100644
      enabled: Boolean(cwd),
    });
    const mode = useMemo(() => ({ kind: "commit" as const }), []);
-+  // Message details scroll with the diff. Only the subject stays pinned.
 +  const commitDetails = useMemo(
 +    () => (commit ? <CommitMessageDetails commit={commit} /> : null),
 +    [commit],
@@ -464,7 +463,7 @@ index b8cfbd30f..494002825 100644
  
    let body: ReactNode;
    if (!cwd) {
-@@ -175,11 +181,17 @@ export function CommitDiffPanel() {
+@@ -175,11 +180,17 @@ export function CommitDiffPanel() {
    } else if (isLoading && files.length === 0) {
      body = <PanelState message={t("workspace.tabs.loading")} testID="commit-diff-loading" />;
    } else if (files.length === 0) {
@@ -483,7 +482,7 @@ index b8cfbd30f..494002825 100644
          scrollStateRef={diffScrollStateRef}
          displayPreferences={panelPreferences.displayPreferences}
          mode={mode}
-@@ -203,6 +215,7 @@ export function CommitDiffPanel() {
+@@ -203,6 +214,7 @@ export function CommitDiffPanel() {
            </View>
          </PaneContentToolbar>
        ) : null}
@@ -506,10 +505,10 @@ index c75878860..e3b89e885 100644
    authorDate: z.string(), // ISO 8601
    isOnRemote: z.boolean(), // false = local-only (unpushed)
 diff --git a/packages/server/src/utils/checkout-git.ts b/packages/server/src/utils/checkout-git.ts
-index 85b89ce48..639cc1ff9 100644
+index a2eb2e7bd..29b3a3dba 100644
 --- a/packages/server/src/utils/checkout-git.ts
 +++ b/packages/server/src/utils/checkout-git.ts
-@@ -3358,7 +3358,7 @@ const COMMIT_RECORD_SEPARATOR = "\x1e";
+@@ -3357,7 +3357,7 @@ const COMMIT_RECORD_SEPARATOR = "\x1e";
  // Record-separated, NUL-field-separated so arbitrary subject text stays parseable.
  // `%x1e`/`%x00` are git placeholders (literal text in the arg, real bytes in the
  // output) — passing actual NUL bytes as a process arg is rejected by Node.
@@ -518,7 +517,7 @@ index 85b89ce48..639cc1ff9 100644
  
  type CheckoutCommitFileStatus = NonNullable<CheckoutCommitFile["status"]>;
  
-@@ -3368,6 +3368,7 @@ interface ParsedCheckoutCommit {
+@@ -3367,6 +3367,7 @@ interface ParsedCheckoutCommit {
    authorName: string;
    authorDate: string;
    subject: string;
@@ -526,16 +525,16 @@ index 85b89ce48..639cc1ff9 100644
    files: CheckoutCommitFile[];
  }
  
-@@ -3412,6 +3413,8 @@ function parseCheckoutCommitRecords(stdout: string): ParsedCheckoutCommit[] {
+@@ -3411,6 +3412,8 @@ function parseCheckoutCommitRecords(stdout: string): ParsedCheckoutCommit[] {
          authorName: fields.next().value ?? "",
          authorDate: fields.next().value ?? "",
          subject: fields.next().value ?? "",
-+        // git log -z terminates %b, including multi-line messages.
++        // git log -z delimits the multiline body with a NUL.
 +        body: (fields.next().value ?? "").trimEnd(),
          files: [],
        };
        commits.push(commit);
-@@ -3579,6 +3582,7 @@ export async function listCheckoutCommits({
+@@ -3578,6 +3581,7 @@ export async function listCheckoutCommits({
      sha: record.sha,
      shortSha: record.shortSha,
      subject: record.subject,

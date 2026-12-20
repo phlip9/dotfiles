@@ -40,12 +40,12 @@ const runtimeDependencies = new Map([
   [terminalModule, ["@getpaseo/cli/bin/paseo", "node-pty/package.json"]],
 ]);
 
-// Fail early if a required runtime edge cannot resolve.
+// Resolve each dependency from its importer for comparison with nft's trace.
 const expectedEdges = [];
 for (const [importer, specifiers] of runtimeDependencies) {
   for (const specifier of specifiers) {
     const resolved = realpathSync(requireFrom(importer).resolve(specifier));
-    // nft sees store symlinks as directories via readlink below.
+    // Our readlink hook maps nmStore/node_modules back under REPO_ROOT.
     const target = path.relative(
       resolved.startsWith(nmStore + path.sep) ? nmStore : REPO_ROOT,
       resolved,
@@ -133,8 +133,7 @@ const { fileList, reasons, warnings } = await nodeFileTrace(entries, {
     }
     const deps = runtimeDependencies.get(path.relative(REPO_ROOT, filePath));
     if (!deps) return source;
-    // esbuild aliases require() in the CLI chunks. Dynamic import works
-    // in both ESM and CJS, even when require is shadowed.
+    // esbuild can shadow require() in CLI chunks, so inject import().
     const synthetic = deps
       .map((specifier) => `import(${JSON.stringify(specifier)});`)
       .join("\n");
@@ -159,7 +158,8 @@ for (const warning of warnings) {
   console.error("trace warning:", msg);
 }
 
-// Fail before asset globs or another importer can hide a missing edge.
+// Another importer or asset glob can include the file even if nft missed
+// this import. Check the parent in the trace before adding assets.
 for (const { importer, target } of expectedEdges) {
   if (!fileList.has(target) || !reasons.get(target)?.parents.has(importer)) {
     throw new Error(`missing runtime dependency: ${importer} -> ${target}`);

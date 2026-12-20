@@ -42,21 +42,20 @@ index 9ebdc0ded..375ed570e 100644
        {
          ...this.options,
 diff --git a/packages/server/src/utils/checkout-git.ts b/packages/server/src/utils/checkout-git.ts
-index 475e2cab7..85b89ce48 100644
+index 475e2cab7..082fbeecd 100644
 --- a/packages/server/src/utils/checkout-git.ts
 +++ b/packages/server/src/utils/checkout-git.ts
-@@ -706,6 +706,10 @@ async function tryResolveMergeBase(cwd: string, baseRef: string): Promise<string
+@@ -706,6 +706,9 @@ async function tryResolveMergeBase(cwd: string, baseRef: string): Promise<string
  
  type FileStat = { additions: number; deletions: number; isBinary: boolean } | null;
  
-+// Use 15 context lines for displayed diffs. Keep --unified separate from
-+// listing args because it implies -p and corrupts --raw / --numstat output.
++// --unified implies -p, so omit this flag from --raw and --numstat queries.
 +export const GIT_PATCH_CONTEXT_ARGS = ["--unified=15"] as const;
 +
  // Parsed patches need a stable wire format regardless of terminal presentation settings.
  export const GIT_PATCH_FORMAT_ARGS = [
    "--no-ext-diff",
-@@ -801,6 +805,7 @@ async function getTrackedDiffTextForPath(input: {
+@@ -801,6 +804,7 @@ async function getTrackedDiffTextForPath(input: {
      buildGitDiffArgs({
        ignoreWhitespace: input.ignoreWhitespace,
        extra: [
@@ -64,7 +63,7 @@ index 475e2cab7..85b89ce48 100644
          ...(input.oldPath ? ["--diff-filter=RC"] : []),
          ...getCheckoutDiffRefArgs(input.refsForDiff),
        ],
-@@ -845,7 +850,7 @@ async function getTrackedDiffTexts(input: {
+@@ -845,7 +849,7 @@ async function getTrackedDiffTexts(input: {
    const result = await runGitWithLiteralPaths(
      buildGitDiffArgs({
        ignoreWhitespace: input.ignoreWhitespace,
@@ -73,7 +72,7 @@ index 475e2cab7..85b89ce48 100644
      }),
      input.paths,
      {
-@@ -3132,7 +3137,7 @@ async function getUntrackedDiffText(
+@@ -3132,7 +3136,7 @@ async function getUntrackedDiffText(
    const result = await runGitCommand(
      buildGitDiffArgs({
        ignoreWhitespace,
@@ -82,7 +81,7 @@ index 475e2cab7..85b89ce48 100644
      }),
      {
        cwd,
-@@ -3667,7 +3672,15 @@ export async function getCommitFileDiff({
+@@ -3667,7 +3671,15 @@ export async function getCommitFileDiff({
    const oldPath = renames.get(path);
    const paths = oldPath === undefined ? [path] : [oldPath, path];
    const { stdout } = await runGitWithLiteralPaths(

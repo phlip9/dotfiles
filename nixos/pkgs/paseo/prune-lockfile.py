@@ -181,8 +181,7 @@ def write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def prune(root: Path, dropped_workspaces: set[str]) -> None:
-    """Prune workspace manifests and reachability-GC package-lock.json."""
-    # default.nix already filtered the excluded directories from the source.
+    """Prune manifests and lockfile for the workspaces kept by default.nix."""
     root_pkg_path = root / "package.json"
     root_pkg: dict[str, Any] = json.loads(root_pkg_path.read_text("utf-8"))
     prune_workspace_manifest("", root_pkg, dropped_workspaces)
@@ -196,7 +195,7 @@ def prune(root: Path, dropped_workspaces: set[str]) -> None:
         if prune_workspace_manifest(ws, ws_pkg, dropped_workspaces):
             write_json(ws_pkg_path, ws_pkg)
 
-    # Sync workspace entries in package-lock.json and run reachability GC.
+    # Update lockfile entries before tracing reachable dependencies.
     lock_path = root / "package-lock.json"
     lock: dict[str, Any] = json.loads(lock_path.read_text("utf-8"))
     pkgs: dict[str, dict[str, Any]] = lock["packages"]

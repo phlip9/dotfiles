@@ -26,7 +26,7 @@
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/bootstrap.smoke.test.ts",
-    "reason": "Hub is disabled; startup never enrolls",
+    "reason": "the daemon skips Hub enrollment",
     "tests": [
       "paseo daemon bootstrap > relay config changes during Hub enrollment reach the live runtime"
     ]
@@ -34,7 +34,7 @@
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/websocket-server.relay-reconnect.test.ts",
-    "reason": "external sockets w/ a pre-delivered hello are rejected",
+    "reason": "external sockets cannot supply an initial hello",
     "tests": [
       "relay external socket reconnect behavior > closes only a hello socket when post-admission setup throws"
     ]
@@ -42,7 +42,7 @@
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/websocket-server.relay-reconnect.test.ts",
-    "reason": "hub sockets are rejected",
+    "reason": "the daemon rejects Hub sockets",
     "tests": [
       "relay external socket reconnect behavior > isolates resumable sessions by principal while sharing hello bootstrap"
     ]
@@ -50,7 +50,7 @@
   {
     "patch": "paseo-disable-hub",
     "file": "packages/server/src/server/hub/relationship-remote.test.ts",
-    "reason": "Hub is disabled, so connectHub rejects before enrollment",
+    "reason": "connectHub fails before enrollment",
     "tests": [
       "daemon Hub enrollment HTTP POST payload and persisted state omit the raw pairing public key"
     ]
@@ -100,7 +100,7 @@
   {
     "patch": "paseo-diff-context",
     "file": "packages/server/src/utils/checkout-git.test.ts",
-    "reason": "asserts the exact diff args, which now include --unified=15",
+    "reason": "expected git arguments omit --unified=15",
     "tests": [
       "checkout git utilities > keeps small tracked files displayable when another tracked file has a massive diff"
     ]
@@ -108,7 +108,7 @@
   {
     "patch": "paseo-diff-context",
     "file": "packages/server/src/server/diff/subscriptions.test.ts",
-    "reason": "asserts diff.context config changes hunk context length, which --unified=15 overrides",
+    "reason": "--unified=15 overrides diff.context",
     "tests": [
       "main checkout observes worktree configuration and shared attributes",
       "linked checkout observes worktree configuration and shared attributes"
@@ -155,7 +155,7 @@
   {
     "patch": "paseo-disable-sharing",
     "file": "packages/server/src/server/bootstrap.smoke.test.ts",
-    "reason": "requires public workspace service tunnels",
+    "reason": "public workspace tunnels are disabled",
     "tests": [
       "paseo daemon bootstrap > pushes live script_status_update on workspace service tunnel transitions and closes tunnels on archive"
     ]
@@ -163,7 +163,7 @@
   {
     "patch": "paseo-disable-sharing",
     "file": "packages/server/src/server/websocket-server.daemon-password.test.ts",
-    "reason": "requires successful ticket issuance and two live tunnels before password changes",
+    "reason": "password changes in this test require two live tunnels",
     "tests": [
       "live daemon password management and session eviction > sets, changes, and removes password live with targeted eviction, tunnel revocation, HTTP/MCP enforcement, and IPC recovery"
     ]

@@ -1,5 +1,5 @@
 diff --git a/packages/server/src/server/bootstrap.ts b/packages/server/src/server/bootstrap.ts
-index eec7c192f..6cc86057d 100644
+index eec7c192f..8d8d2ae55 100644
 --- a/packages/server/src/server/bootstrap.ts
 +++ b/packages/server/src/server/bootstrap.ts
 @@ -2335,9 +2335,10 @@ async function assemblePaseoDaemon({
@@ -7,7 +7,7 @@ index eec7c192f..6cc86057d 100644
                workspaceArchiveOperations,
                config.pushNotifications,
 -              tunnelManager,
-+              // No public sharing or external MCP configuration via RPC.
++              // Disable RPCs for public tunnels and external MCP config.
 +              undefined,
                agentMessageQueueStore,
 -              mcpServer,
@@ -22,16 +22,16 @@ index eec7c192f..6cc86057d 100644
 -            await mcpServer.start().catch((error) => {
 -              logger.error({ err: error }, "MCP Server failed to start");
 -            });
-+            // Leave external MCP/OAuth routes inactive (404) even with stale
-+            // config. Internal agent tools have a separate handler.
++            // Skip external MCP/OAuth startup even if config.json enables
++            // the server. Internal agent tools use a separate handler.
              await listeners.apply(config.listen);
              wsServer.beginAcceptingConnections();
              const relaySecurityLogger = logger.child({ module: "relay-security" });
 diff --git a/packages/server/src/server/connected-hosts/index.ts b/packages/server/src/server/connected-hosts/index.ts
-index d64f0bde7..c406b1779 100644
+index d64f0bde7..82dd6b98f 100644
 --- a/packages/server/src/server/connected-hosts/index.ts
 +++ b/packages/server/src/server/connected-hosts/index.ts
-@@ -577,11 +577,8 @@ export class ConnectedHosts {
+@@ -577,11 +577,7 @@ export class ConnectedHosts {
            !binary &&
            WSTunnelHelloMessageSchema.safeParse(JSON.parse(data)).success
          ) {
@@ -40,13 +40,12 @@ index d64f0bde7..c406b1779 100644
 -          helloSent = true;
 -          verified = true;
 -          clearTimeout(timer);
-+          // A connected daemon must not open a second tunnel transport.
 +          throw new HostError("invalid_message", "Network tunnels are disabled");
          }
          if (!helloSent) {
            if (binary) throw new HostError("invalid_message", "Expected hello");
 diff --git a/packages/server/src/server/websocket-server.ts b/packages/server/src/server/websocket-server.ts
-index 010db5815..e867c2a8c 100644
+index 010db5815..e041a398b 100644
 --- a/packages/server/src/server/websocket-server.ts
 +++ b/packages/server/src/server/websocket-server.ts
 @@ -85,7 +85,7 @@ import {
@@ -63,7 +62,7 @@ index 010db5815..e867c2a8c 100644
    private readonly wss: WebSocketServer;
    private readonly hostLinks = new Map<WebSocketLike, DaemonLinkEndpoint>();
 -  private readonly networkTunnel = new NetworkTunnelService();
-+  // Never redeem tunnel tickets, including ones from routed connections.
++  // A null service rejects both direct and routed tunnel tickets.
 +  private readonly networkTunnel: NetworkTunnelService | null = null;
    private readonly handedOffTunnelSockets = new WeakSet<WebSocketLike>();
    private readonly pendingConnections: Map<WebSocketLike, PendingConnection> = new Map();
@@ -96,7 +95,7 @@ index 010db5815..e867c2a8c 100644
 -          permissions,
 -          sessionId: options.getSessionIdForTunnel?.(),
 -        }),
-+      // No tunnel tickets, even for clients ignoring the capability flags.
++      // Clients can request tickets regardless of advertised capabilities.
 +      createNetworkTunnelTicket: undefined,
        pushNotifications: this.pushNotifications,
        paseoHome: this.paseoHome,
