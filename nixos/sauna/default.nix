@@ -432,12 +432,10 @@ in
     ];
 
     relay = {
-      enable = true;
       mode = "remote";
       host = "relay.paseo.phlip9.com";
-      port = 443;
+      # Override any stale pairing endpoint and TLS mode in config.json.
       publicEndpoint = "relay.paseo.phlip9.com:443";
-      useTls = true;
       publicUseTls = true;
     };
 
@@ -449,7 +447,6 @@ in
     webUi = {
       enable = true;
       domain = "paseo.phlip9.com";
-      publicBaseUrl = "https://paseo.phlip9.com";
     };
 
     auth.passwordFile = config.sops.secrets.paseo-daemon-password.path;

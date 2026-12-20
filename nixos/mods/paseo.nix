@@ -22,9 +22,14 @@ let
   daemonListen = hostPort cfg.listenAddress cfg.port;
   relayListen = hostPort cfg.relayServer.listenAddress cfg.relayServer.port;
 
-  nginxVhostConfig = ''
-    client_max_body_size ${cfg.nginx.clientMaxBodySize};
-  '';
+  # Both vhosts share TLS policy. Only the daemon proxies all paths.
+  mkVhost = locations: {
+    inherit (cfg.nginx) forceSSL enableACME;
+    inherit locations;
+    extraConfig = ''
+      client_max_body_size ${cfg.nginx.clientMaxBodySize};
+    '';
+  };
 
   longLivedProxyConfig = ''
     proxy_buffering off;
@@ -116,6 +121,7 @@ in
         description = "Public HTTPS domain proxied to the relay service.";
       };
     };
+
     nginx = {
       forceSSL = lib.mkOption {
         type = lib.types.bool;
@@ -231,9 +237,9 @@ in
         LoadCredential = lib.mkIf (cfg.auth.passwordFile != null) [
           "daemon-password:${cfg.auth.passwordFile}"
         ];
-        WorkingDirectory = lib.mkForce (
-          if cfg.user == "paseo" then cfg.dataDir else "/home/${cfg.user}"
-        );
+        # Upstream sets the paseo user's home to dataDir. Custom system
+        # users need an explicit home to avoid the /var/empty default.
+        WorkingDirectory = lib.mkForce user.home;
       };
     };
 
@@ -270,11 +276,8 @@ in
 
           virtualHosts =
             lib.optionalAttrs (cfg.webUi.domain != null) {
-              ${cfg.webUi.domain} = {
-                forceSSL = cfg.nginx.forceSSL;
-                enableACME = cfg.nginx.enableACME;
-                extraConfig = nginxVhostConfig;
-                locations."/" = {
+              ${cfg.webUi.domain} = mkVhost {
+                "/" = {
                   proxyPass = "http://${daemonListen}";
                   proxyWebsockets = true;
                   extraConfig = longLivedProxyConfig;
@@ -282,18 +285,13 @@ in
               };
             }
             // lib.optionalAttrs (cfg.relayServer.domain != null) {
-              ${cfg.relayServer.domain} = {
-                forceSSL = cfg.nginx.forceSSL;
-                enableACME = cfg.nginx.enableACME;
-                extraConfig = nginxVhostConfig;
-                locations = {
-                  "/".return = "404";
-                  "/health".proxyPass = "http://${relayListen}";
-                  "/ws" = {
-                    proxyPass = "http://${relayListen}";
-                    proxyWebsockets = true;
-                    extraConfig = longLivedProxyConfig;
-                  };
+              ${cfg.relayServer.domain} = mkVhost {
+                "/".return = "404";
+                "/health".proxyPass = "http://${relayListen}";
+                "/ws" = {
+                  proxyPass = "http://${relayListen}";
+                  proxyWebsockets = true;
+                  extraConfig = longLivedProxyConfig;
                 };
               };
             };
