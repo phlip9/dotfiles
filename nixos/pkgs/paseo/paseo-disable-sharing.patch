@@ -1,0 +1,166 @@
+diff --git a/packages/server/src/server/bootstrap.ts b/packages/server/src/server/bootstrap.ts
+index eec7c192f..6cc86057d 100644
+--- a/packages/server/src/server/bootstrap.ts
++++ b/packages/server/src/server/bootstrap.ts
+@@ -2335,9 +2335,10 @@ async function assemblePaseoDaemon({
+               workspaceLabelService,
+               workspaceArchiveOperations,
+               config.pushNotifications,
+-              tunnelManager,
++              // No public sharing or external MCP configuration via RPC.
++              undefined,
+               agentMessageQueueStore,
+-              mcpServer,
++              undefined,
+               workspaceArchiveFactory,
+               projectIconStore,
+             );
+@@ -2358,9 +2359,8 @@ async function assemblePaseoDaemon({
+             // Restore PR watches before subscriptions evaluate whether targets have settled.
+             await changeRequestWatches.start();
+             await agentSubscriptions.start();
+-            await mcpServer.start().catch((error) => {
+-              logger.error({ err: error }, "MCP Server failed to start");
+-            });
++            // Leave external MCP/OAuth routes inactive (404) even with stale
++            // config. Internal agent tools have a separate handler.
+             await listeners.apply(config.listen);
+             wsServer.beginAcceptingConnections();
+             const relaySecurityLogger = logger.child({ module: "relay-security" });
+diff --git a/packages/server/src/server/connected-hosts/index.ts b/packages/server/src/server/connected-hosts/index.ts
+index d64f0bde7..c406b1779 100644
+--- a/packages/server/src/server/connected-hosts/index.ts
++++ b/packages/server/src/server/connected-hosts/index.ts
+@@ -577,11 +577,8 @@ export class ConnectedHosts {
+           !binary &&
+           WSTunnelHelloMessageSchema.safeParse(JSON.parse(data)).success
+         ) {
+-          // B redeems the ticket under this link's ceiling. A pinned B's identity when it
+-          // accepted the link, so the tunnel's frames pass through without a server_info.
+-          helloSent = true;
+-          verified = true;
+-          clearTimeout(timer);
++          // A connected daemon must not open a second tunnel transport.
++          throw new HostError("invalid_message", "Network tunnels are disabled");
+         }
+         if (!helloSent) {
+           if (binary) throw new HostError("invalid_message", "Expected hello");
+diff --git a/packages/server/src/server/plugins/builtin/index.ts b/packages/server/src/server/plugins/builtin/index.ts
+index 2f5558c9d..470843d4d 100644
+--- a/packages/server/src/server/plugins/builtin/index.ts
++++ b/packages/server/src/server/plugins/builtin/index.ts
+@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+ 
++// pluginsEnabled does not cover builtins. Omit public tunnel providers.
+ export const builtinPlugins = [
+   "antigravity-provider",
+   "claude-usage-source",
+-  "cloudflared-tunnel",
+   "codex-usage-source",
+   "copilot-usage-source",
+   "cursor-usage-source",
+@@ -20,7 +20,6 @@ export const builtinPlugins = [
+   "omp-usage-source",
+   "opencode-go-usage-source",
+   "openrouter-host-usage-source",
+-  "tailscale-funnel",
+   "worktree-include",
+   "zai-usage-source",
+ ] as const;
+diff --git a/packages/server/src/server/websocket-server.ts b/packages/server/src/server/websocket-server.ts
+index 010db5815..e867c2a8c 100644
+--- a/packages/server/src/server/websocket-server.ts
++++ b/packages/server/src/server/websocket-server.ts
+@@ -85,7 +85,7 @@ import {
+   type WSTunnelHelloMessage,
+   wrapSessionMessage,
+ } from "./messages.js";
+-import { NetworkTunnelService } from "./network-tunnel/index.js";
++import type { NetworkTunnelService } from "./network-tunnel/index.js";
+ import {
+   asUint8Array,
+   decodeBinaryFrame,
+@@ -780,7 +780,8 @@ export class VoiceAssistantWebSocketServer {
+   private readonly logger: pino.Logger;
+   private readonly wss: WebSocketServer;
+   private readonly hostLinks = new Map<WebSocketLike, DaemonLinkEndpoint>();
+-  private readonly networkTunnel = new NetworkTunnelService();
++  // Never redeem tunnel tickets, including ones from routed connections.
++  private readonly networkTunnel: NetworkTunnelService | null = null;
+   private readonly handedOffTunnelSockets = new WeakSet<WebSocketLike>();
+   private readonly pendingConnections: Map<WebSocketLike, PendingConnection> = new Map();
+   private readonly sessions: Map<WebSocketLike, SessionConnection> = new Map();
+@@ -1519,7 +1520,7 @@ export class VoiceAssistantWebSocketServer {
+     permissions: readonly DaemonPermission[],
+   ): void {
+     if (!permissions.includes("workspace.write")) {
+-      this.networkTunnel.revokePrincipal(principalId);
++      this.networkTunnel?.revokePrincipal(principalId);
+     }
+     for (const [socket, link] of this.hostLinks) {
+       if (this.sessions.get(socket)?.principalId === principalId) {
+@@ -1567,7 +1568,7 @@ export class VoiceAssistantWebSocketServer {
+ 
+   public async close(): Promise<void> {
+     this.prepareForShutdown();
+-    this.networkTunnel.close();
++    this.networkTunnel?.close();
+     this.agentQueue.close();
+     this.archiveHeads.close();
+     this.connectedClientsNotifier.close();
+@@ -2152,12 +2153,8 @@ export class VoiceAssistantWebSocketServer {
+       },
+       publishScriptStatusUpdate: (message) => this.publishScriptStatusUpdate(message),
+       downloadTokenStore: this.downloadTokenStore,
+-      createNetworkTunnelTicket: (permissions) =>
+-        this.networkTunnel.createTicket({
+-          principalId: options.principalId,
+-          permissions,
+-          sessionId: options.getSessionIdForTunnel?.(),
+-        }),
++      // No tunnel tickets, even for clients ignoring the capability flags.
++      createNetworkTunnelTicket: undefined,
+       pushNotifications: this.pushNotifications,
+       paseoHome: this.paseoHome,
+       worktreesRoot: this.worktreesRoot,
+@@ -2888,9 +2885,9 @@ export class VoiceAssistantWebSocketServer {
+         // COMPAT(agentConfigApply): added in v0.3.2, remove gate after 2027-02-11.
+         agentConfigApply: true,
+         // COMPAT(networkTunnel): added in v0.17.6, remove gate after 2027-05-26.
+-        networkTunnel: true,
++        networkTunnel: false,
+         // COMPAT(routedNetworkTunnel): added in v0.18.3, remove gate after 2027-06-01.
+-        routedNetworkTunnel: true,
++        routedNetworkTunnel: false,
+         // COMPAT(providerShownModels): added in v0.18.1, remove gate after 2027-05-28.
+         providerShownModels: true,
+         // COMPAT(uploadedImageAttachments): added in v0.18.2, remove gate after 2027-06-01.
+@@ -3092,7 +3089,7 @@ export class VoiceAssistantWebSocketServer {
+         // ignore close errors
+       }
+     }
+-    this.networkTunnel.revokeSession(connection.session.getSessionId());
++    this.networkTunnel?.revokeSession(connection.session.getSessionId());
+     await this.cleanupConnection(connection, "Session evicted after daemon password change");
+   }
+ 
+@@ -3453,7 +3450,7 @@ export class VoiceAssistantWebSocketServer {
+     this.socketIdentities.delete(ws);
+     this.applicationSocketLease.release(ws);
+ 
+-    const redeemed = this.networkTunnel.redeemTicket(message.ticket);
++    const redeemed = this.networkTunnel?.redeemTicket(message.ticket);
+     if (!redeemed) {
+       pending.connectionLogger.warn("Rejected tunnel_hello with invalid or expired ticket");
+       this.rejectTunnelHello(
+@@ -3488,7 +3485,7 @@ export class VoiceAssistantWebSocketServer {
+     // WebSocketServer and FrameTransport completely.
+     this.handedOffTunnelSockets.add(ws);
+     this.frameSockets.delete(ws);
+-    this.networkTunnel.attachTunnelSocket(ws, {
++    this.networkTunnel?.attachTunnelSocket(ws, {
+       principalId: redeemed.principalId,
+       sessionId: redeemed.sessionId,
+       logger: pending.connectionLogger,

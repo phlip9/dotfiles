@@ -241,6 +241,12 @@
 
         async function assertBuiltinsLoaded(client) {
           const catalog = await client.getPluginCatalog();
+          // Builtins run independently of the global plugin switch.
+          for (const id of [
+            "cloudflared-tunnel", "tailscale-funnel",
+          ]) {
+            assert.ok(!catalog.some((plugin) => plugin.id === id), id);
+          }
           assert.deepEqual(
             catalog.map(({ id }) => id).sort(),
             [...builtinPlugins].sort(),
@@ -279,6 +285,32 @@
             signal: AbortSignal.timeout(10_000),
           });
           assert.equal(resp.status, 401);
+        }
+
+        // Check the server even when our client hides unsupported actions.
+        async function assertSharingDisabled(client) {
+          const features = client.getLastServerInfoMessage().features;
+          for (const key of [
+            "mcpServer", "mcpServerOAuth", "tunnelProviders",
+            "workspaceScriptTunnels", "networkTunnel", "routedNetworkTunnel",
+          ]) {
+            assert.notEqual(features[key], true, key);
+          }
+          await assert.rejects(
+            () => client.sendNamespacedCorrelatedSessionRequest({
+              message: { type: "network.tunnel.create_ticket.request" },
+              timeout: 5_000,
+            }),
+            /Network tunnel is not available/,
+          );
+          // Stale config must not activate pre-auth external MCP/OAuth routes.
+          for (const path of ["/mcp", "/mcp/agents", "/oauth/register"]) {
+            const resp = await fetch(DAEMON_HTTP + path, {
+              method: "POST",
+              signal: AbortSignal.timeout(5_000),
+            });
+            assert.equal(resp.status, 404, path);
+          }
         }
 
         async function assertProviderUpdatesDisabled(client) {
@@ -391,6 +423,7 @@
             ).then(() => assertCliRelayAuth(pairing.url));
 
             await Promise.all([
+              assertSharingDisabled(client),
               assert.rejects(
                 () => client.getHubStatus(),
                 /Hub relationship management is unavailable/,
@@ -420,12 +453,16 @@
       '';
 
       # Pre-existing, UI-managed config.json, like sauna's. Includes stale
-      # CORS and plugin settings that conflict w/ our policy.
+      # CORS, external MCP and plugin settings that conflict w/ our policy.
       seedConfig = pkgs.writeText "paseo-seed-config.json" (
         builtins.toJSON {
           version = 1;
           daemon = {
             cors.allowedOrigins = [ "https://app.paseo.sh" ];
+            mcpServer = {
+              enabled = true;
+              auth.oauth = true;
+            };
           };
           pluginsEnabled = true;
           agents.providers = {

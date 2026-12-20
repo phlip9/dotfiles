@@ -299,5 +299,17 @@
     "file": "packages/server/src/server/agent/provider-installation/provider-installations.test.ts",
     "test": "provider updates > close aborts a running update, which settles with the provider's answer",
     "reason": "provider self-updates are disabled"
+  },
+  {
+    "patch": "paseo-disable-sharing",
+    "file": "packages/server/src/server/bootstrap.smoke.test.ts",
+    "test": "paseo daemon bootstrap > pushes live script_status_update on workspace service tunnel transitions and closes tunnels on archive",
+    "reason": "requires public workspace service tunnels"
+  },
+  {
+    "patch": "paseo-disable-sharing",
+    "file": "packages/server/src/server/websocket-server.daemon-password.test.ts",
+    "test": "live daemon password management and session eviction > sets, changes, and removes password live with targeted eviction, tunnel revocation, HTTP/MCP enforcement, and IPC recovery",
+    "reason": "requires successful ticket issuance and two live tunnels before password changes"
   }
 ]

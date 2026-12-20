@@ -56,6 +56,8 @@ let
     # Web UI: let a same-site https opener tab (Agent Center) switch this tab
     # to an agent's chat in place via postMessage, w/o a reload.
     ./paseo-opener-navigate.patch
+    # Disable external MCP/OAuth, public service sharing and WS tunnels.
+    ./paseo-disable-sharing.patch
   ];
 
   sharedPackages = [
