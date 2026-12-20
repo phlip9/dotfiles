@@ -243,7 +243,7 @@
           const catalog = await client.getPluginCatalog();
           // Builtins run independently of the global plugin switch.
           for (const id of [
-            "cloudflared-tunnel", "tailscale-funnel",
+            "cloudflared-tunnel", "tailscale-funnel", "omp-usage-source",
           ]) {
             assert.ok(!catalog.some((plugin) => plugin.id === id), id);
           }

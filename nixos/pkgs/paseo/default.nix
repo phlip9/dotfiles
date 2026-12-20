@@ -58,6 +58,8 @@ let
     ./paseo-opener-navigate.patch
     # Disable external MCP/OAuth, public service sharing and WS tunnels.
     ./paseo-disable-sharing.patch
+    # Skip unused OMP account discovery and usage subprocesses.
+    ./paseo-disable-omp-usage.patch
   ];
 
   sharedPackages = [
