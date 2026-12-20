@@ -114,7 +114,15 @@ test_at() {
       test_path=$test_path:$PATH
     fi
   fi
-  (cd "$dir" && PATH=$test_path GIT_CONFIG_GLOBAL=/dev/null capped "$@")
+  local bin_path=$test_path
+  # Upstream CI installs Claude for provider discovery. Server tests check
+  # its version and CLI logs-json.test.ts creates an idle Claude agent.
+  if [[ $dir == "$wt/packages/cli" || $dir == "$wt/packages/server" ]]; then
+    local claude
+    claude=$(nix build -f "$dot" claude-code --no-link --print-out-paths)
+    bin_path=$claude/bin:$bin_path
+  fi
+  (cd "$dir" && PATH=$bin_path GIT_CONFIG_GLOBAL=/dev/null capped "$@")
 }
 
 require_wt() {

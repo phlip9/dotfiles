@@ -139,6 +139,8 @@ memory-capped).
 Tests run in a CI-like env: PATH is pinned node + gh + ripgrep + the NixOS
 system profile (no user profile: a host-installed `codex` breaks upstream
 tests), and no user git config (commit signing breaks test repos).
+Server and CLI tests also get the pinned `claude-code` for provider
+discovery and idle agent creation.
 
 `check --all` is green on the current stack, so any failure is new. Run
 `$P baseline <pkg> <file> [-t name]`, which runs it at the release tag and
@@ -196,7 +198,7 @@ $P export            # writes nixos/pkgs/paseo/*.patch + tests/, reports drift
 # new patch: add `./paseo-<feature>.patch` + a 1-2 line comment at the end
 # of `patches` in nixos/pkgs/paseo/default.nix
 $P build             # nix build -f . paseo (~35s server, ~95s webUi, ~2.5m cold)
-$P vmtest            # nixosTests.paseo (~30s after build)
+$P vmtest            # nixosTests.paseo (~7s test script on sauna)
 just nix-ci
 ```
 
@@ -316,12 +318,13 @@ $P e2e e2e/browser/agent-<slug>.spec.ts
   exports to `nixos/pkgs/paseo/tests/`.
 - Iterate: edit -> `fixup` -> `e2e` until the screenshots match the agreed
   design. Metro serves source, so no package build in the loop.
-- After `$P build`, confirm a distinctive identifier of the change is in
-  the shipped bundle:
+- After `$P build`, check lazy chunks too. Rerun the same spec against the
+  packaged web UI. The harness still starts its own isolated daemon.
 
   ```bash
   web=tmp/paseo-build/result/lib/paseo/packages/server/dist/server/web-ui
-  grep -l <testID> $web/_expo/static/js/web/index-*.js
+  rg -l '<testID>' "$web/_expo/static/js/web" -g '*.js'
+  E2E_WEB_DIST_DIR="$PWD/$web" $P e2e e2e/browser/agent-<slug>.spec.ts
   ```
 
 ## Improve this skill
