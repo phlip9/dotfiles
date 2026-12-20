@@ -30,7 +30,8 @@ let
   # Single ordered list of downstream patches. `patch-list.sh` (used by
   # paseo-dev and paseo-upgrade) reads `paseo.patches` directly.
   patches = [
-    # Add support for setting password via more secure PASEO_PASSWORD_FILE env.
+    # Load file auth at startup and scrub password envs before spawning
+    # agents and terminals. Reloads use the startup snapshot.
     ./paseo-password-file.patch
     # Hard-disable the Paseo Cloud hub control channel, which attaches
     # pre-admitted sockets that bypass the daemon password.
@@ -38,8 +39,6 @@ let
     # Never fetch third-party plugin code or registry listings from a registry,
     # npm, or git.
     ./paseo-disable-plugin-installs.patch
-    # Don't leak PASEO_PASSWORD{,_FILE} into agent and terminal envs.
-    ./paseo-scrub-secret-env.patch
     # Stop multi-KB log lines from flooding the journal. Silence esp. bad ones.
     ./paseo-quiet-logs.patch
     # Show more lines of context (vs git's default 3) in Diff and commit diffs.
@@ -58,8 +57,8 @@ let
     ./paseo-opener-navigate.patch
     # Disable external MCP/OAuth, public service sharing and WS tunnels.
     ./paseo-disable-sharing.patch
-    # Skip unused OMP account discovery and usage subprocesses.
-    ./paseo-disable-omp-usage.patch
+    # Omit public tunnel providers and OMP usage discovery from builtins.
+    ./paseo-builtin-catalog.patch
   ];
 
   sharedPackages = [

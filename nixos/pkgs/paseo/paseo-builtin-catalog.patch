@@ -1,0 +1,27 @@
+diff --git a/packages/server/src/server/plugins/builtin/index.ts b/packages/server/src/server/plugins/builtin/index.ts
+index 2f5558c9d..18f8a979d 100644
+--- a/packages/server/src/server/plugins/builtin/index.ts
++++ b/packages/server/src/server/plugins/builtin/index.ts
+@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+ 
++// pluginsEnabled does not cover builtins. Omit public tunnel providers.
+ export const builtinPlugins = [
+   "antigravity-provider",
+   "claude-usage-source",
+-  "cloudflared-tunnel",
+   "codex-usage-source",
+   "copilot-usage-source",
+   "cursor-usage-source",
+@@ -17,10 +17,8 @@ export const builtinPlugins = [
+   "kimi-usage-source",
+   "minimax-usage-source",
+   "muse-provider",
+-  "omp-usage-source",
+   "opencode-go-usage-source",
+   "openrouter-host-usage-source",
+-  "tailscale-funnel",
+   "worktree-include",
+   "zai-usage-source",
+ ] as const;

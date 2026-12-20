@@ -45,30 +45,6 @@ index d64f0bde7..c406b1779 100644
          }
          if (!helloSent) {
            if (binary) throw new HostError("invalid_message", "Expected hello");
-diff --git a/packages/server/src/server/plugins/builtin/index.ts b/packages/server/src/server/plugins/builtin/index.ts
-index 2f5558c9d..470843d4d 100644
---- a/packages/server/src/server/plugins/builtin/index.ts
-+++ b/packages/server/src/server/plugins/builtin/index.ts
-@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
- import path from "node:path";
- import { fileURLToPath } from "node:url";
- 
-+// pluginsEnabled does not cover builtins. Omit public tunnel providers.
- export const builtinPlugins = [
-   "antigravity-provider",
-   "claude-usage-source",
--  "cloudflared-tunnel",
-   "codex-usage-source",
-   "copilot-usage-source",
-   "cursor-usage-source",
-@@ -20,7 +20,6 @@ export const builtinPlugins = [
-   "omp-usage-source",
-   "opencode-go-usage-source",
-   "openrouter-host-usage-source",
--  "tailscale-funnel",
-   "worktree-include",
-   "zai-usage-source",
- ] as const;
 diff --git a/packages/server/src/server/websocket-server.ts b/packages/server/src/server/websocket-server.ts
 index 010db5815..e867c2a8c 100644
 --- a/packages/server/src/server/websocket-server.ts
