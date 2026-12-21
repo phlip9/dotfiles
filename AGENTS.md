@@ -140,10 +140,17 @@ any issues.
 ## ops
 
 - alerts must be reliable and trustworthy. spurious or flaky alerts are not
-  acceptable, otherwise operators begin ignoring alerts. always either fix a
+  acceptable, otherwise operators ignore _all_ alerts. always either fix a
   spurious alert or remove it if it's not providing enough value.
-- likewise, flaky tests must always be fixed or removed; otherwise CI becomes
+- likewise, flaky tests must always be fixed or removed, otherwise CI becomes
   untrustworthy.
+- error logs must be high signal. our goal is _zero spurious error logs_ under
+  standard operations. That means each error log is either (1) a bug that we
+  need to root cause and fix, or (2) an expected behavior under normal ops,
+  which means it should not be classified at ERROR level.
+- only downgrade error logs and alerts once you fully and completely understand
+  the underlying problem. if we downgrade prematurely we instead mask a true
+  issue, which is much worse than increasing noise.
 
 
 ## nix
