@@ -132,15 +132,10 @@ in
       restartTriggers = [ alloyConfigFile ];
       reloadTriggers = lib.mkForce [ ];
 
-      # Guard against runaway memory (system.slice has no oomd or cap). Peaked
-      # at 1.4 GB during sauna CI bursts (+ BPF maps). Omit MemoryHigh to
-      # OOM-kill fast rather than thrash; soft GC limit at 75% of MemoryMax
-      # (overrides Alloy's 90% default).
-      #
-      # Logs pipeline (2026-12-02, sauna + phlipdesk): anon unchanged (median
-      # 119-135 MB), RSS +35-50 MB (mapped journal files). The cgroup total
-      # reaches MemoryMax at times (before logs too) w/ reclaimable file cache
-      # from symbolization and journal reads; 0 OOM kills in the measured 14d.
+      # Alloy defaults to 90% of MemoryMax. Lower the Go memory limit to
+      # leave room for BPF maps, cached symbols and mapped journals.
+      # Sauna also uses MemoryHigh to reclaim file cache during builds.
+      # see: nixos/sauna/default.nix
       environment.GOMEMLIMIT = "1500MiB";
 
       serviceConfig = {

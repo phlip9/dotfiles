@@ -231,7 +231,6 @@ One Grafana Alloy per collector host runs Alloy pipelines.
 Config in `collector/alloy.nix`.
 
 - Listen: `127.0.0.1:12345` (`/metrics`, `/-/ready`, UI; no auth)
-- Memory: `MemoryMax=2G`, `GOMEMLIMIT=1500MiB`.
 - `remote`: basic auth
 
 ### nginx (TLS termination + reverse proxy)

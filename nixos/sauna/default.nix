@@ -238,6 +238,13 @@ in
   # avoid reclaiming pages from important services when under mem pressure
   systemd.slices.system.sliceConfig.MemoryLow = "4G";
 
+  # At MemoryMax, nonblocking allocations for Alloy's BPF trie can fail
+  # even with >1 GiB of reclaimable file cache. Start reclaim 128 MiB early.
+  # From Nov 22 to Dec 21, 2026, ~1% of minute samples reached 1920 MiB
+  # vs ~10% at 1792 MiB.
+  # see: nixos/mods/o11y/collector/alloy.nix
+  systemd.services.alloy.serviceConfig.MemoryHigh = "1920M";
+
   # ### workload.slice
   # reserve 15% mem for system services. cap swap for faster OOMs (instead of
   # thrashing to swap). no IOWeight since NVMe `none` scheduler ignores it.
