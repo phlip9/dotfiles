@@ -1,0 +1,34 @@
+{
+  "phlipdesk": [
+    "alloy",
+    "nixos-exporter",
+    "node-exporter",
+    "vmagent"
+  ],
+  "probes": [
+    "https://cache.phlip9.com/nix-cache-info",
+    "https://ci.phlip9.com/",
+    "https://grafana.phlip9.com/api/health",
+    "https://paseo.phlip9.com/",
+    "https://relay.paseo.phlip9.com/health",
+    "https://sauna.phlip9.com/healthz"
+  ],
+  "sauna": [
+    "alertmanager",
+    "alloy",
+    "blackbox",
+    "grafana",
+    "nginx-exporter",
+    "niks3",
+    "nixbot",
+    "nixos-exporter",
+    "node-exporter",
+    "postgres-exporter",
+    "pyroscope",
+    "rbitcoin",
+    "victorialogs",
+    "victoriametrics",
+    "vmagent",
+    "vmalert"
+  ]
+}

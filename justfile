@@ -208,8 +208,13 @@ gpg-updatekeys:
 o11y *args:
     @python3 .agents/skills/o11y/scripts/o11y.py "$@"
 
-# Offline fixtures. No credentials or live queries.
+# Refresh triage's expected targets when a scrape job or probe changes
+o11y-inventory:
+    @nix eval --json -f .agents/skills/o11y/scripts/inventory.nix | jq
+
+# Offline fixtures and inventory drift. No credentials or live queries.
 o11y-test:
+    just o11y-inventory | diff -u .agents/skills/o11y/scripts/inventory.json -
     nix shell -f . pythonDev --command python3 -m unittest discover \
         --start-directory .agents/skills/o11y/scripts --pattern '*_test.py'
 
