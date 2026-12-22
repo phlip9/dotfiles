@@ -442,7 +442,8 @@ in
             "journalctl --no-pager -o cat -u alloy | tail -n 100",
             "journalctl --no-pager -o cat -u pyroscope | tail -n 50",
             f"{CURL} {ALLOY_URL}/metrics "
-            "| grep -E '^(pyroscope_(ebpf|write)|alloy_component_controller)'",
+            "| grep -E '^(pyroscope_(ebpf|write)|alloy_component_controller"
+            "|agent_mapping_prefixes)'",
             f"{CURL} {PYRO_URL}/metrics "
             "| grep -E '^pyroscope_(distributor_push_batch_series|request_"
             "duration_seconds_count.*push)'",
@@ -870,6 +871,11 @@ in
 
         with subtest("VictoriaMetrics scrapes Alloy and Pyroscope disk usage"):
             wait_for_vm_labels(machine, 'up{job="alloy"} == 1')
+            # The patched profiler must export the gauge even at zero.
+            # see: nixos/pkgs/grafana-alloy/ebpf-mapping-prefix-metrics.patch
+            wait_for_vm_labels(
+                machine, 'agent_mapping_prefixes_missing{job="alloy"} == 0'
+            )
             # Collect disk usage on demand to avoid waiting for the timer.
             machine.succeed("systemctl start pyroscope-du", timeout=CMD_TIMEOUT)
             wait_for_vm_labels(machine, "pyroscope_data_bytes > 0")
