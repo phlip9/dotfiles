@@ -79,8 +79,9 @@ let
   queryHost = lib.head (lib.splitString ":" queryAddr);
   queryPort = lib.toInt (lib.last (lib.splitString ":" queryAddr));
 
-  # VL read endpoints used by the Grafana plugin (0.34.0) and mcp-grafana
-  # (2.3.0); local agents query raw VL directly.
+  # VL read endpoints for the Grafana plugin (0.34.0), mcp-grafana and
+  # local agents. Keep the query client on this listener, even on sauna.
+  # see: .agents/skills/o11y/scripts/clients.py
   #
   # Excludes `/select/tenant_ids` (datasource is provisioned),
   # `/select/vmui/*`, and `/select/vmalert/*`.

@@ -4,7 +4,7 @@ default:
 
 # --- top-level --- #
 
-ci: just-ci bash-ci nix-ci go-ci nvim-ci python-ci grafana-ci alerting-ci
+ci: just-ci bash-ci nix-ci go-ci nvim-ci python-ci o11y-test grafana-ci alerting-ci
 
 fmt: just-fmt nix-fmt go-fmt nvim-fmt
 
@@ -200,6 +200,18 @@ ssh-updatekeys:
 # Export phlip9's GitHub GPG public keys into labeled .asc files.
 gpg-updatekeys:
     ./just/gpg-updatekeys.sh
+
+# --- observability --- #
+
+# Read metrics, logs and profiles (see --help)
+[positional-arguments]
+o11y *args:
+    @python3 .agents/skills/o11y/scripts/o11y.py "$@"
+
+# Offline fixtures. No credentials or live queries.
+o11y-test:
+    nix shell -f . pythonDev --command python3 -m unittest discover \
+        --start-directory .agents/skills/o11y/scripts --pattern '*_test.py'
 
 # --- grafana --- #
 
