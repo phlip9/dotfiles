@@ -273,26 +273,48 @@ Setup secrets used by alerting.
 
 ---
 
-## Agent access (mcp-grafana)
+## Agent access
 
-1. Grafana > Administration > Users and access > Service accounts > Add service
-   account: name `phlipdesk`, role `Editor`. Add service account token >
-   Generate. Copy the `glsa_...` token (shown once).
+1. On sauna and phlipdesk, activate the NixOS and home configs. From
+   the dotfiles repo check the installed clients.
 
-2. On each machine that runs agents (e.g. phlipdesk, sauna):
-
-   ```bash
-   $ cd ~/.config
-   $ mkdir -m 0700 grafana
-   # paste + Ctrl-D
-   $ (umask 077 && cat > ~/.config/grafana/mcp-sa-token)
-   # strip trailing newline just in case
-   $ perl -0777 -i -pe 's/\s+\z//' -- ~/.config/grafana/mcp-sa-token
+   ```sh
+   command -v just python3 jq profilecli pprof mcp-grafana
    ```
 
-3. In the dotfiles repo run e.g. `claude`, approve the project MCP server
-   `grafana` once, then `claude mcp list` -> `grafana ... connected`. Ask for
-   `user_info`. Expect service account `phlipdesk`, role Editor.
+2. For Grafana access, reuse `~/.config/grafana/mcp-sa-token` if present.
+   For first setup, go to Grafana > Administration > Users and access >
+   Service accounts. Create `phlipdesk` with role `Editor`. Add service
+   account token > Generate. Copy the token and save on each host in Bash.
 
-4. Logs: ask for `list_loki_label_values` w/ datasource `victorialogs`, label
-   `host_name`, last day. Expect `sauna` and `phlipdesk`.
+   ```sh
+   install -d -m 0700 ~/.config/grafana
+   (
+     umask 077
+     IFS= read -rs -p 'Paste Grafana token and press Enter ' token
+     test -n "$token" && printf '%s' "$token" > ~/.config/grafana/mcp-sa-token
+   )
+   ```
+
+3. Run all three reads on each host. Expect `1` for node-exporter,
+   a positive row count and a CPU sample group. Check loopback access on
+   sauna and Grafana proxy access on phlipdesk.
+
+   ```sh
+   just o11y vm query 'query=up{instance="sauna",job="node-exporter"}' \
+     | jq -r '.data.result[].value[1]'
+   just o11y vl query start=-5m end=now \
+     'query={host_name="sauna"} | stats count() rows'
+   just o11y profilecli query top --from now-5m --to now \
+     --query '{host_name="sauna"}' --top-n 1
+   ```
+
+4. Run `just grafana-outline overview` on each host with `GRAFANA_USER`,
+   `GRAFANA_PASSWORD` and `GRAFANA_TOKEN_FILE` unset. Expect panel titles.
+   For failures, see [access](../../.agents/skills/o11y/references/access.md).
+5. Optional MCP check. In the dotfiles repo, approve `grafana` from
+   `.mcp.json` in the MCP client. Ask for `user_info` and expect
+   `phlipdesk`, role Editor. Ask for `list_loki_label_values` with
+   `datasourceUid=victorialogs`, `labelName=host_name` and explicit
+   `startRfc3339` and `endRfc3339` for the last day. Expect `sauna`
+   and any desktop active in that interval.
