@@ -131,7 +131,8 @@
 - `nvim-print-my-plugins-dir` print my installed non-default nvim plugins dir
 - `tf`: convert config.nix -> config.tf.json, run terraform `tofu` with sops
   secrets injected in env
-- `grafana-*`: dashboard tools. writes only touch Scratch dir, see skill.
+- `o11y`: read-only incident triage and native queries
+- `grafana-*`: dashboard tools, live writes only in Scratch
 
 before presenting changes, run the relevant lint/format/test commands and fix
 any issues.
@@ -139,6 +140,12 @@ any issues.
 
 ## ops
 
+- for incidents, alerts, metric/log/profile queries or reading a Grafana
+  link, use the [o11y skill](.agents/skills/o11y/SKILL.md).
+- for dashboard design, edits or promotion, use the
+  [grafana-dashboard skill](.agents/skills/grafana-dashboard/SKILL.md).
+  only write to unmanaged `scratch-*` dashboards in folder uid `scratch`.
+  saving a synced dashboard commits to `master`.
 - alerts must be reliable and trustworthy. spurious or flaky alerts are not
   acceptable, otherwise operators ignore _all_ alerts. always either fix a
   spurious alert or remove it if it's not providing enough value.

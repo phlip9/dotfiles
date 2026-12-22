@@ -6,7 +6,7 @@
         "--usage-stats=disabled",
         "--enabled-tools=search,dashboard,folder,datasource,prometheus,pyroscope,loki,navigation,user,provisioning",
         "--max-loki-log-limit=500",
-        "--instructions-append=Before using these tools, load the grafana-dashboard skill (.agents/skills/grafana-dashboard/SKILL.md): datasource, schema, and workflow. NEVER write (update_dashboard, create, delete) any dashboard but unmanaged scratch-* copies in folder uid \"scratch\": every save of a synced dashboard is a commit on master. Logs: datasource uid \"victorialogs\" is VictoriaLogs, so the loki tools' logql param takes LogsQL (not LogQL); always pass explicit startRfc3339 and endRfc3339, and prefer range queries over instant."
+        "--instructions-append=Only write unmanaged scratch-* dashboards in folder uid \"scratch\". Saving a synced dashboard commits to master. For dashboard design, edits, or promotion load .agents/skills/grafana-dashboard/SKILL.md before any write. For incidents, queries, or reading dashboard links load .agents/skills/o11y/SKILL.md. For datasource uid \"victorialogs\" pass LogsQL in logql with explicit startRfc3339 and endRfc3339. Prefer range queries."
       ],
       "env": {
         "GRAFANA_URL": "https://grafana.phlip9.com",
