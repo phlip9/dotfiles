@@ -203,7 +203,7 @@ gpg-updatekeys:
 
 # --- observability --- #
 
-# Read metrics, logs and profiles (see --help)
+# Read metrics, logs and profiles or triage a time window (see --help)
 [positional-arguments]
 o11y *args:
     @python3 .agents/skills/o11y/scripts/o11y.py "$@"
