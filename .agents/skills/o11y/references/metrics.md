@@ -34,6 +34,9 @@ just o11y vm query time="$to" "query=${series}[$span]" |
   short bursts. For actual scrapes, use the instant matrix above.
   The VM range selector covers `(from,to]`. Triage shifts the evaluation
   back 1ms for `[from,to)` to match logs. Copy `-v` for exact replication.
+- Jobs scrape at different offsets. To align logs with a range query,
+  `tlast_over_time(metric[1m])` gives the last scrape time in Unix seconds
+  for each series in the window.
 - For a 1m rate use consecutive samples about 60s apart, both in the
   window. Divide counter delta by elapsed seconds. Skip resets and gaps.
   Join values at the same timestamp within one exporter. Use each
