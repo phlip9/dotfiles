@@ -13,10 +13,13 @@ Setup (only read on error): <../../../nixos/mods/perf.nix>
 
 ## Capture
 
-Start with software `cpu-clock` (on-CPU time), 199 Hz, frame pointers:
+Start with software `cpu-clock` (on-CPU time), 199 Hz, frame pointers.
+Restore the caller's `PATH` for the workload. The Nix perf wrapper prepends
+its own Python and can change which interpreter runs.
 
 ```bash
-perf record -N -e cpu-clock -F 199 -g -o "tmp/perf.data" -- COMMAND ARGS
+perf record -N -e cpu-clock -F 199 -g -o "tmp/perf.data" -- \
+  env PATH="$PATH" COMMAND ARGS
 perf report --stdio -i "tmp/perf.data"
 ```
 
