@@ -76,7 +76,7 @@ let
         exit 1
       fi
       mkdir -p "$(dirname ${cfg.profile})"
-      nix build --profile ${cfg.profile} \
+      nix build --print-out-paths --no-link --profile ${cfg.profile} \
         "$src#agent-center"
       /run/wrappers/bin/sudo systemctl restart agent-center.service
       echo "agent-center: running $(readlink -f ${cfg.profile})"
