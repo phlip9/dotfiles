@@ -67,17 +67,25 @@
       lib.concatMapStrings (patch: "patch -p1 < ${patch}\n") patchFiles
       + prev.patchPhase;
 
-    # A partial /proc/PID/maps read leaked executable refs until sauna's
-    # stack delta map filled (~3 days). Drop once Alloy's profiler has
-    # OpenTelemetry 21056b17cbde. Only the test needed porting.
-    # see: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2221
     # Patch a local copy of the pinned profiler from nixpkgs' Go proxy.
     preBuild = ''
       profiler=go.opentelemetry.io/ebpf-profiler
       go mod download "$profiler"
       cp -r "$(go list -m -f '{{.Dir}}' "$profiler")" ./ebpf-profiler
       chmod -R u+w ./ebpf-profiler
+
+      # Partial reads of /proc/PID/maps leaked executable refs and filled
+      # sauna's stack delta map in ~3 days. Drop this patch once Alloy's
+      # profiler includes OpenTelemetry commit 21056b17cbde.
+      # see: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2221
       patch -d ebpf-profiler -p1 < ${./ebpf-release-failed-mappings.patch}
+
+      # A failed trie insert can truncate native stacks. Retry transient
+      # failures on rescan and track missing and repaired prefixes.
+      # see: https://github.com/open-telemetry/opentelemetry-ebpf-profiler/pull/2266
+      patch -d ebpf-profiler -p1 < ${./ebpf-repair-partial-mappings.patch}
+      patch -d ebpf-profiler -p1 < ${./ebpf-mapping-prefix-metrics.patch}
+
       go mod edit -replace="$profiler=./ebpf-profiler"
     '';
 
