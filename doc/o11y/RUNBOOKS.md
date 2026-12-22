@@ -127,18 +127,26 @@ sops-nix on `<host>` (see doc/SECRETS.md).
 9. To also alert on `<host>` (always-on hosts only), add it to
    `services.phlip9-o11y.server.alerting.instances` on sauna.
 
+10. In `.agents/skills/o11y/scripts/`, add `<host>` to `inventory.nix`,
+    `HOSTS` in `window.py` and `DISK` in `metrics.py`. Select one storage
+    layer. Refresh the inventory after changes to scrape jobs or probes too.
+
+    ```sh
+    just o11y-inventory > .agents/skills/o11y/scripts/inventory.json
+    just o11y-test
+    ```
+
 ---
 
 ## Logs: check ingestion
 
-On sauna. Expected hosts: `sauna`, `phlipdesk`.
+Run in the dotfiles repo on sauna. Check both `sauna` and `phlipdesk`.
 
 1. Newest entry, lag (s), and rows per host over the last day (a host w/ zero
    rows is missing from the output):
 
    ```bash
-   $ curl -sS http://127.0.0.1:9428/select/logsql/query \
-       -d start=-1d -d end=now --data-urlencode 'query=*
+   $ just o11y vl query start=-1d end=now 'query=*
          | stats by (host_name) max(_time) as last, count() as rows
          | math round((now() - last) / 1e9) as lag_s'
    ```
@@ -149,7 +157,7 @@ On sauna. Expected hosts: `sauna`, `phlipdesk`.
    `victorialogs` on sauna:
 
    ```bash
-   $ curl -sS http://127.0.0.1:8428/api/v1/query --data-urlencode \
+   $ just o11y vm query \
        'query=last_over_time(up{job=~"alloy|victorialogs"}[5m])' \
        | jq -c '.data.result[] | [.metric.job, .metric.instance, .value[1]]'
    ```
@@ -157,22 +165,23 @@ On sauna. Expected hosts: `sauna`, `phlipdesk`.
 3. Drop + truncation counters over the last day, per host:
 
    ```bash
-   $ curl -sS http://127.0.0.1:8428/api/v1/query --data-urlencode 'query=
+   $ just o11y vm query 'query=
        sum by (instance, __name__, reason, error) (increase({__name__=~
        "otelcol_exporter_(send|enqueue)_failed_log_records_total|loki_source_journal_target_(parsing_errors|truncated_entries)_total|vl_rows_dropped_total"
        }[1d]) keep_metric_names)' \
        | jq -c '.data.result[] | [.metric[], .value[1]]'
    ```
 
-   Expect 0 everywhere. A missing series = never incremented, if step 2 shows
-   the host up.
+   Expect 0 drops and truncations. Check `no_message` separately against
+   journal entries without a MESSAGE. For missing series, check scrape
+   coverage over the same day. Some counters appear only after an event.
 
 4. Optional ingest endpoint probe (empty zstd-compressed OTLP protobuf, expect
    HTTP 200):
 
    ```bash
    $ zstd -c /dev/null | curl -fsS -o /dev/null -w '%{http_code}\n' \
-       -u "<host>:<password>" \
+       -u "<host>" \
        -H 'Content-Type: application/x-protobuf' \
        -H 'Content-Encoding: zstd' \
        --data-binary @- \
@@ -223,9 +232,20 @@ On sauna. Expected hosts: `sauna`, `phlipdesk`.
    Administration > Provisioning > dotfiles > Pull. Deleted dashboards stay
    under Dashboards > Recently deleted.
 
-6. Round trip: edit a panel, Save, branch `master`, commit message, Save. `git
-   pull` shows the commit. Push a manifest edit; Grafana shows it within
-   seconds.
+6. As the operator, [save a panel edit](#save-a-synced-dashboard-in-the-ui)
+   to `master`. Check the commit in git. Push a manifest edit to `master`
+   and check that Grafana shows it.
+
+---
+
+## Save a synced dashboard in the UI
+
+1. As the operator, open a dashboard in the `sauna` folder, edit it and
+   click Save. For agent edits, use the
+   [Scratch workflow](../../.agents/skills/grafana-dashboard/SKILL.md).
+2. In the Provisioned dashboard drawer, choose `master` for a direct
+   commit or enter a new branch name to open a PR.
+3. Enter a commit message, click Save and check the commit or PR.
 
 ---
 
@@ -270,6 +290,56 @@ Setup secrets used by alerting.
    - `systemctl stop victoriametrics` for ~15 min
    - `systemctl stop alertmanager` for ~10 min
    - `systemctl stop healthchecks-host-ping.timer` for ~10 min
+
+---
+
+## Add a rule
+
+1. Set `expr` to the MetricsQL alert condition. Run it live and backtest
+   against retained data. For each deploy, reboot or known incident to
+   check, set `from` and `to` to its UTC bounds and query at 1m cadence.
+
+   ```sh
+   expr='<expr>'
+   just o11y vm query "query=$expr"
+   just o11y vm query "query=count_over_time(($expr)[90d:5m])"
+   just o11y vm query_range start="$from" end="$to" step=1m "query=$expr"
+   ```
+
+2. Add `alert`, `expr`, `for`, `labels.severity` and `annotations` to a
+   group in `nixos/mods/o11y/server/rules.nix`. State the problem in
+   `summary` and the next check in `description`. For module-specific
+   groups, append to `services.vmalert.instances."".rules.groups`.
+3. Add non-trivial cases to `nixos/mods/o11y/server/tests/rules.yml`.
+   Check the alert labels and exact annotations.
+4. Run `just alerting-test` for the dry run, rule cases, config and routing.
+   For routing or template changes also run
+   `nix build -f . nixosTests.o11y-alerting -L`.
+
+---
+
+## Silence
+
+1. As the operator, open the alert's `silence` link in Discord or go to
+   Grafana > Alerting > Silences > Alertmanager `Alertmanager`. Check the
+   matchers and duration before submitting. For CLI access on sauna,
+   run these commands from the dotfiles repo.
+
+   ```sh
+   sauna_amtool() {
+     nix shell -f . pkgsUnstable.prometheus-alertmanager --command \
+       amtool --alertmanager.url=http://127.0.0.1:9093 "$@"
+   }
+   sauna_amtool alert query
+   sauna_amtool silence add alertname=TargetDown instance=sauna job=nixbot \
+     -d 2h -c "nixbot upgrade"
+   sauna_amtool silence query
+   ```
+
+2. For downtime of VictoriaMetrics, vmalert, Alertmanager or the host,
+   pause `sauna-host` and `sauna-watchdog` in healthchecks.io too.
+3. After maintenance, resume paused checks and expire any remaining
+   silence with `sauna_amtool silence expire <id>` or the UI.
 
 ---
 

@@ -1,5 +1,9 @@
 # Observability Stack
 
+- [Investigate incidents and query data](../../.agents/skills/o11y/SKILL.md)
+- [Author dashboards](../../.agents/skills/grafana-dashboard/SKILL.md)
+- [Runbooks](RUNBOOKS.md) for setup, ingestion checks and alert changes
+
 ## Contents
 
 - [Requirements](#requirements)
@@ -11,24 +15,18 @@
   - [VictoriaMetrics](#victoriametrics-metrics-storage)
   - [Grafana](#grafana-dashboards)
   - [VictoriaLogs](#victorialogs-log-storage)
-  - [Alloy](#alloy-profiles--logs-shipper)
+  - [Alloy](#alloy-logs--profiles-shipper)
   - [nginx](#nginx-tls-termination--reverse-proxy)
   - [Ingest](#ingest-from-remote-collectors)
 - [Secrets](#secrets)
 - [Dashboards](#dashboards)
   - [Sync](#sync)
-  - [Agent Workflows](#agent-workflows)
 - [Alerting](#alerting)
-  - [Add a rule](#add-a-rule)
-  - [Silence](#silence)
 - [Profiling](#profiling)
-  - [Query profiles from the CLI](#query-profiles-from-the-cli)
 - [Logs](#logs)
   - [Delivery](#delivery)
   - [Redaction and access](#redaction-and-access)
-  - [Query logs](#query-logs)
 - [Future Work](#future-work)
-- [Runbooks](RUNBOOKS.md)
 
 ## Requirements
 
@@ -123,8 +121,9 @@ DNS: `grafana.phlip9.com`, ingest on `sauna.phlip9.com`
 | `nixos/tests/lib/journal-emit.py` | Test fixture: write journal entries from a unit |
 | `nixos/sauna/default.nix` | NixOS machine config |
 | `nixos/sauna/grafana/` | Dashboards (Git Sync manifests) |
-| `.mcp.json` | `mcp-grafana` config for agents (points them at the skill) |
-| `.agents/skills/grafana-dashboard/` | agent skill build/rework dashboards |
+| `.mcp.json` | Grafana MCP tools and skill routing |
+| `.agents/skills/o11y/` | Incident response skill and `just o11y` scripts |
+| `.agents/skills/grafana-dashboard/` | Dashboard authoring and `dash.py` |
 | `just/grafana-*.sh`, `just/grafana.jq`, `pkgs/grafana-screenshot/` | dashboard tools |
 
 ## Components
@@ -146,6 +145,8 @@ NixOS module `services.phlip9-o11y`. Roles:
 NixOS module: `services.vmagent`
 
 - Listen: `127.0.0.1:8429` (`/metrics`, `/targets`)
+- One scrape per minute per target. The `job` label names the scrape config.
+  `instance` names the host for host jobs and the URL for blackbox probes.
 - Best-effort delivery: in-memory queue capped at 100 blocks (~1 per
   non-empty 1s flush; time covered depends on load), no disk spool while
   running. While VM is down, scraping continues, until new samples are dropped
@@ -165,9 +166,12 @@ Config:
 - `retentionPeriod`: `3` (3 months)
 - Systemd hardening: DynamicUser, ProtectSystem, MemoryDeny, etc.
 
-Storage sizing: with ~4 exporters at 15s scrape interval, expect
-1-5 GiB/month. 3 months retention ≈ 5-15 GiB. The 1 TiB budget is
-for long-term growth as we add more services and exporters.
+At 1m cadence, a continuous series adds 1,440 samples/day (~130k in 90d).
+Disk use depends on series churn, compression and index size. The
+VictoriaMetrics dashboard tracks `vm_data_size_bytes` including the index.
+The 1 TiB budget covers growth across the stack.
+
+See [metrics queries](../../.agents/skills/o11y/references/metrics.md).
 
 Key endpoints:
 - `/ping`: health check
@@ -188,6 +192,16 @@ Config:
   VictoriaLogs
 - Sops secrets via `$__file{path}` provider
 - Disable sign-up, disable gravatar, disable analytics
+
+The datasource proxy allowlists destinations. For our third-party plugins
+it forwards arbitrary methods and paths. Only VictoriaLogs has a separate
+read-only listener. The Editor token can reach writable VictoriaMetrics
+and Pyroscope APIs, also available on sauna's unauthenticated loopback.
+`just o11y` limits its own calls to reads. Other clients using the same
+credentials have no such guarantee.
+
+See [Agent access](RUNBOOKS.md#agent-access) and
+[query transports](../../.agents/skills/o11y/references/access.md).
 
 ### VictoriaLogs (log storage)
 
@@ -283,12 +297,10 @@ source-of-truth.
 
 ### Sync
 
-Grafana Git Sync to sync updates between Grafana and GitHub.
-
-- GitHub -> Grafana: a Grafana webhook on `phlip9/dotfiles` pulls dashboard
-  changes on `master` into Grafana.
-- Grafana -> GitHub: every server-side save of a synced dashboard (UI, API,
-  `mcp-grafana`) gets pushed as a commit on `master`.
+- A Grafana webhook on `phlip9/dotfiles` pulls dashboard changes on
+  `master` into Grafana.
+- Saving a synced dashboard (UI, API, `mcp-grafana`) commits to `master`.
+  The UI also offers an explicit branch + PR workflow.
 - Only dashboards originally provisioned by Git Sync are updated by Git Sync.
   Unmanaged folders and dashboards (ex: `Scratch`) are ignored.
 - Config: `services.phlip9-o11y.server.grafana.gitSync` in
@@ -298,39 +310,9 @@ Grafana Git Sync to sync updates between Grafana and GitHub.
   the org home dashboard (`gitSync.homeDashboard`): `overview`. A user's own
   home dashboard preference (Profile -> Preferences) overrides it.
 
-### Agent Workflows
-
-1. Metrics exploration, incidents: Agent + `mcp-grafana` read tools
-   (`query_prometheus`, `get_dashboard_summary`, ...).
-2. Profiles: `mcp-grafana` `pyroscope` tools; ids, labels, and query
-   shapes in the `grafana-dashboard` skill's "Profiles" section.
-3. Edits in git: edit the manifest in place (agents: `grafana-outline` to
-   map it, the `grafana-dashboard` skill's `dash.py` to edit it), dry-run
-   save it on the live server (`just grafana-check [files...]`, default:
-   all), commit, push.
-4. UI edits: Save opens the "Provisioned dashboard" drawer. Branch `master`
-   commits directly; any other branch name creates that branch + a PR.
-5. Live iteration w/ an agent: the agent edits an unmanaged copy in the
-   `Scratch` folder (uid `scratch`). We open the copy in the browser.
-   Agents never write outside `Scratch` (= commit on `master`). The
-   workflow lives in the `grafana-dashboard` skill; each tool documents
-   itself (`--help`, script header). Cheat sheet:
-
-   ```bash
-   $ just grafana-outline nixos/sauna/grafana/nginx.json  # map it
-   $ just grafana-push nixos/sauna/grafana/nginx.json     # -> scratch-nginx
-   $ just grafana-queries --from now-7d scratch-nginx     # ok/EMPTY/FAIL
-   $ just grafana-screenshot scratch-nginx -o tmp/nginx.png
-   $ just grafana-resave scratch-nginx                    # UI defaults
-   $ just grafana-promote scratch-nginx nixos/sauna/grafana/nginx.json
-   ```
-
-The `grafana-*` tools use basic auth if `GRAFANA_USER` + `GRAFANA_PASSWORD`
-are set, else the `mcp-grafana` token (`~/.config/grafana/mcp-sa-token`). A
-dry run never saves or commits, but open browser tabs of a checked dashboard
-reload once. Grafana has no image renderer plugin; `grafana-screenshot`
-renders the real UI w/ playwright instead.
-
+Agents preview edits on unmanaged `scratch-*` copies in folder uid `scratch`.
+See [dashboard authoring](../../.agents/skills/grafana-dashboard/SKILL.md)
+and [UI saves](RUNBOOKS.md#save-a-synced-dashboard-in-the-ui).
 
 ## Alerting
 
@@ -353,54 +335,17 @@ hc (healthchecks.io), on missed pings --> #watchdog
   - `warn` (look today)
   - `info` (context)
 - Discord message per (severity, alertname) group, pages repeat x1h else x12h.
-- `page`s get not @mention at Night (23:00-09:00 America/Los_Angeles)
+- Pages include a separate @mention outside 23:00-09:00 America/Los_Angeles.
 - Alerts for root causes hide symptom alerts via inhibitions, per host.
 - Host-level alerts only for `server.alerting.instances` (default: the
   server's hostname). Other hosts' series never fire or affect an alert.
 - `HostNotReporting` pages when an alerted host's node-exporter `up` is
   missing for 3m (+2m): host down, or its vmagent dead.
-- See alert history with `ALERTS{alertstate="firing"}` in Grafana. Active
-  alerts + silences: Grafana > Alerting, `Alertmanager` datasource.
+- `ALERTS` records vmalert's pending and firing states at 1m resolution.
+  The always-firing `Watchdog` series provides a coverage check. Current
+  silences, inhibition and notification routing live in Alertmanager.
 
-### Add a rule
-
-1. Write the expr, run it live, and back-test it:
-
-   ```bash
-   $ curl -s --data-urlencode 'query=<expr>' http://127.0.0.1:8428/api/v1/query
-   $ curl -s --data-urlencode 'query=count_over_time((<expr>)[90d:5m])' \
-       http://127.0.0.1:8428/api/v1/query
-   ```
-
-2. Add it to a group in `nixos/mods/o11y/server/rules.nix`: `alert`,
-   `expr`, `for`, `labels.severity`, and `annotations` w/ `summary` (what)
-   and `description` (where to look). Other modules can append groups to
-   `services.vmalert.instances."".rules.groups`.
-
-3. `just alerting-test`: `vmalert -dryRun`, the unit tests, and `amtool`
-   config + routing checks against sauna's rendered config. Non-obvious
-   expr: add a case to `nixos/mods/o11y/server/tests/rules.yml`
-   (annotations must match exactly). Routing or template changes: also
-   `nix build -f . nixosTests.o11y-alerting -L`.
-
-### Silence
-
-- Discord: each alert's `silence` link opens a prefilled Grafana form.
-- Grafana > Alerting > Silences, Alertmanager `Alertmanager`.
-- On sauna:
-
-  ```bash
-  $ amtool() {
-      nix shell -f ~/dev/dotfiles pkgsUnstable.prometheus-alertmanager -c \
-        amtool --alertmanager.url=http://127.0.0.1:9093 "$@"
-    }
-  $ amtool alert query
-  $ amtool silence add alertname=TargetDown job=nixbot -d 2h -c "nixbot upgrade"
-  $ amtool silence query
-  ```
-
-- Downtime that stops the pipeline (vmalert/Alertmanager/VM/host): pause
-  both checks in healthchecks.io too.
+See [Add a rule](RUNBOOKS.md#add-a-rule) and [Silence](RUNBOOKS.md#silence).
 
 ## Profiling
 
@@ -413,7 +358,7 @@ datasource `pyroscope`, Profiles Drilldown, `profiling` dashboard. Config:
 `nixos/mods/o11y/server/pyroscope.nix`,
 `nixos/mods/o11y/collector/profiling.nix`.
 
-- Profile types: `process_cpu:cpu:nanoseconds:cpu:nanoseconds`,
+- Profile types: `process_cpu:cpu:nanoseconds:cpu:nanoseconds` (49 Hz),
   `offcpu:offcpu:nanoseconds::` (blocked time, sampled at p=0.02).
 - Labels: `service_name` = unit from the cgroup (`getty@tty1` -> `getty@`,
   user units -> `user/<unit>` with XDG `app-*`/`dbus-:N.M-*`/`tmux-spawn-*`
@@ -424,30 +369,10 @@ datasource `pyroscope`, Profiles Drilldown, `profiling` dashboard. Config:
 - Symbols: `.symtab` or Go pclntab, no DWARF yet. Rust built w/ `-C
   strip=symbols` needs the `nixos/pkgs/rbitcoin.nix` treatment.
 - Alloy is non-root but near root-equivalent (reads any process memory).
-- Sadly pyroscope has no storage cap, only a max retention period.
+- Pyroscope has a retention limit and no storage cap.
 
-For ad-hoc profiling, see our
-[perf profiling skill](../../.agents/skills/perf-profile/SKILL.md).
-
-### Query profiles from the CLI
-
-```bash
-$ profilecli() {
-    nix shell -f ~/dev/dotfiles pkgsUnstable.pyroscope -c profilecli "$@"
-  }
-# on sauna
-$ export PROFILECLI_URL=http://127.0.0.1:4040
-# elsewhere, via the Grafana datasource proxy
-$ export PROFILECLI_URL=https://grafana.phlip9.com/api/datasources/proxy/uid/pyroscope \
-    PROFILECLI_TOKEN="$(cat ~/.config/grafana/mcp-sa-token)"
-$ profilecli query top --from now-1h --query '{service_name="nix-daemon"}'
-$ profilecli query top --from now-1h \
-    --profile-type offcpu:offcpu:nanoseconds::
-$ profilecli query profile --from now-15m \
-    --query '{service_name="nix-daemon"}' --output pprof=tmp/nd.pprof
-$ nix shell -f ~/dev/dotfiles pkgs.go -c \
-    go tool pprof -symbolize=none -top tmp/nd.pprof
-```
+See [stored profiles](../../.agents/skills/o11y/references/profiles.md)
+and [new local captures](../../.agents/skills/perf-profile/SKILL.md).
 
 ## Logs
 
@@ -481,9 +406,10 @@ Config:
     collision via `"insert"` merge). Repeated fields collapse to one value;
     empty values are dropped.
 - Naming: OpenTelemetry resource names in underscore spelling, `host_name` +
-  `service_name`, on logs and profiles. Metrics keep `instance`. All three
-  host labels default to the hostname (`collector.remote.username`,
-  `collector.profiling.hostLabel` can override), so they join.
+  `service_name`, on logs and profiles. For host jobs these join to metrics
+  on `host_name` = `instance`. All three host labels default to the hostname.
+  Remote ingest pins host labels on logs and metrics to the username.
+  Profiles trust the collector's `profiling.hostLabel`.
 
 - Volume (2026-12-02, 2 hosts): ~62k rows/12h from sauna, ~12k from
   phlipdesk per ~6h awake; 36x compression; 0.4-0.6 GB per 90d.
@@ -542,37 +468,7 @@ Alloy maintains a read cursor in
 - Writers: each ingest credential can only add rows under its own
   `host_name`, but may set any other field.
 
-### Query logs
-
-LogsQL, not LogQL. Cheat sheet + mcp tool notes: the `grafana-dashboard`
-skill's "Logs" section.
-
-```bash
-# on sauna: raw VictoriaLogs, no auth
-$ VL=http://127.0.0.1:9428/select/logsql AUTH=
-# elsewhere, via the Grafana datasource proxy (read-only)
-$ VL=https://grafana.phlip9.com/api/datasources/proxy/uid/victorialogs/select/logsql
-$ AUTH="Authorization: Bearer $(cat ~/.config/grafana/mcp-sa-token)"
-
-# always pass start + end (default is all 90d)
-$ curl -sS -H "$AUTH" $VL/query -d start=-1h -d end=now -d limit=20 \
-    --data-urlencode 'query={host_name="sauna",service_name="nginx"}
-      level:in(emerg,alert,crit,error) | fields _time, level, _msg'
-# rows + errors per unit, last day
-$ curl -sS -H "$AUTH" $VL/query -d start=-1d -d end=now \
-    --data-urlencode 'query={host_name="phlipdesk"}
-      | stats by (service_name) count() as rows,
-          count() if (level:in(emerg,alert,crit,error)) as errs
-      | sort by (rows desc) | limit 15'
-```
-
-- Grafana: Explore > datasource `VictoriaLogs`, ex: `{host_name="sauna",
-  service_name="nginx"} level:=error`. Code mode has a `Drilldown` drawer;
-  live tail works (4 at once, shared).
-- Agents: mcp-grafana `loki` tools (`query_loki_logs`, `query_loki_stats`,
-  `list_loki_label_names`, `list_loki_label_values`) w/ LogsQL in `logql`.
-- `{...}` matches only stream fields (`host_name`, `service_name`), w/ `=`,
-  `!=`, `=~`, `!~`. Any other field: `field:="x"`, `field:~"regex"`.
+See [LogsQL queries](../../.agents/skills/o11y/references/logs.md).
 
 ## Future Work
 
