@@ -63,6 +63,7 @@ in
     pkgs.openssl
     pkgs.openssl.dev
     pkgs.pkg-config
+    pkgs.pprof
     pkgs.protobuf
     pkgs.rustup
     pkgs.uv

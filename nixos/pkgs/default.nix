@@ -95,6 +95,9 @@ fix (phlipPkgsNixos: {
   # paseo-relay - self-hosted relay for Paseo daemon/client traffic
   paseo-relay = callPackage ./paseo-relay.nix { };
 
+  # Pyroscope query client
+  pyroscope-profilecli = callPackage ./pyroscope-profilecli.nix { };
+
   # rbitcoin - Bitcoin full node + Electrum + Esplora server (dynamic glibc)
   rbitcoin = callPackage ./rbitcoin { inherit sources; };
 

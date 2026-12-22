@@ -411,6 +411,9 @@
     # nvtop
     pkgs.nvtop
 
+    # Query sauna's profiles via Grafana
+    phlipPkgsNixos.pyroscope-profilecli
+
     # secure boot
     pkgs.sbctl
 

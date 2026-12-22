@@ -60,6 +60,7 @@
     pkgs.gh
     pkgs.go
     pkgs.htmlq
+    pkgs.pprof
     pkgs.protobuf
     pkgs.rustup
     pkgs.uv
