@@ -243,6 +243,11 @@ func expandSecretPath(path string) (string, error) {
 	return filepath.Join(credDir, rel), nil
 }
 
+// Match GitHub's payload cap and nginx.
+// see: https://docs.github.com/en/webhooks/webhook-events-and-payloads#payload-cap
+// see: nixos/mods/github-webhook.nix
+const maxPayloadBytes = 25 << 20
+
 // handleWebhook routes GitHub webhooks to appropriate repo handlers.
 func (a *app) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -261,7 +266,13 @@ func (a *app) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	// Reject oversized bodies before parsing or authenticating a truncated prefix.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPayloadBytes))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		http.Error(w, "read body", http.StatusBadRequest)
 		return

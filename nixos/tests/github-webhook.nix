@@ -79,7 +79,7 @@
     import time
     from datetime import timedelta
 
-    from testlib import wait_for_http
+    from testlib import CURL, wait_for_http
 
     def make_signature(secret, body):
         """Generate GitHub webhook HMAC signature."""
@@ -112,26 +112,38 @@
         "repository": {"full_name": "test/repo1"},
         "sender": {"login": "testuser"}
     })
-    sig = make_signature(secret, payload)
+    # Pad the signed JSON with whitespace to GitHub's full payload cap.
+    padding = 25 * 1024 * 1024 - len(payload)
+    sig = make_signature(secret, payload + " " * padding)
+    machine.succeed(f"""
+        printf '%s%*s' '{payload}' {padding} ' ' > /tmp/push.json
+    """)
 
-    machine.succeed("rm -f /tmp/repo1-result")  # Clear previous result
-    response = machine.succeed(f"""
-        curl -X POST http://localhost/webhooks/github \
-          -H 'Content-Type: application/json' \
-          -H 'X-GitHub-Event: push' \
-          -H 'X-Hub-Signature-256: {sig}' \
-          -d '{payload}' \
-          -w '%{{http_code}}' -o /dev/null -s
-    """).strip()
+    # Send the same fixture through nginx or directly to the receiver.
+    def post_push(port: int) -> str:
+        return machine.succeed(f"""
+            {CURL} http://localhost:{port}/webhooks/github \
+              -H 'Content-Type: application/json' \
+              -H 'X-GitHub-Event: push' \
+              -H 'X-Hub-Signature-256: {sig}' \
+              --data-binary @/tmp/push.json \
+              -w '%{{http_code}}' -o /dev/null
+        """).strip()
+
+    machine.succeed("rm -f /tmp/repo1-result")
+    response = post_push(80)
     assert response == "202", f"Expected 202, got {response}"
-
-    # Wait for debounced execution.
-    time.sleep(1)
 
     machine.wait_for_file("/tmp/repo1-result", timeout=timedelta(seconds=10))
     result = machine.succeed("cat /tmp/repo1-result").strip()
     assert result == "repo1 triggered", f"Expected 'repo1 triggered', got '{result}'"
     print("✓ Test 3 passed: Push webhook triggered repo1")
+
+    # Both layers must reject one extra byte, even with a valid signed prefix.
+    machine.succeed("printf ' ' >> /tmp/push.json")
+    for port in (80, 9876):
+        response = post_push(port)
+        assert response == "413", f"Port {port} expected 413, got {response}"
 
     # Test 4: Send push webhook for repo2 (master branch) with environment context.
     print("Test 4: Send push webhook for repo2 with env context...")

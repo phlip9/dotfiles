@@ -169,7 +169,12 @@ in
           locations."/".return = "404";
           locations."/webhooks/github" = {
             proxyPass = "${upstream}/webhooks/github";
-            extraConfig = timeouts;
+            # Match GitHub's payload cap and the receiver's maxPayloadBytes.
+            # see: nixos/pkgs/github-webhook/main.go
+            extraConfig = ''
+              client_max_body_size 25m;
+            ''
+            + timeouts;
           };
           locations."/healthz" = {
             proxyPass = "${upstream}/healthz";
