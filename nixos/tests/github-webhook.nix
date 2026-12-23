@@ -22,11 +22,18 @@
       # sops secret from ./fixtures/secrets.yaml
       sops.secrets.test-webhook-secret = { };
 
+      # Exercise the module's vhost over HTTP inside the container.
+      services.nginx.virtualHosts.localhost = {
+        forceSSL = false;
+        enableACME = false;
+      };
+
       # Configure github-webhook service
       services.github-webhook = {
         enable = true;
         user = "testuser";
-        port = 8673;
+        domain = "localhost";
+        port = 9876; # Check both proxy routes honor a non-default port.
 
         repos."test/repo1" = {
           secretName = "test-webhook-secret";
@@ -85,7 +92,8 @@
 
     # Test 1: Health check endpoint.
     print("Test 1: Health check...")
-    wait_for_http(machine, "http://localhost:8673/healthz")
+    wait_for_http(machine, "http://localhost/healthz")
+    wait_for_http(machine, "http://localhost/", status=404)
     print("✓ Test 1 passed: Health check OK")
 
     # Test 2: Verify runOnStartup executed for repo1.
@@ -108,7 +116,7 @@
 
     machine.succeed("rm -f /tmp/repo1-result")  # Clear previous result
     response = machine.succeed(f"""
-        curl -X POST http://localhost:8673/webhooks/github \
+        curl -X POST http://localhost/webhooks/github \
           -H 'Content-Type: application/json' \
           -H 'X-GitHub-Event: push' \
           -H 'X-Hub-Signature-256: {sig}' \
@@ -136,7 +144,7 @@
     sig2 = make_signature(secret, payload2)
 
     response = machine.succeed(f"""
-        curl -X POST http://localhost:8673/webhooks/github \
+        curl -X POST http://localhost/webhooks/github \
           -H 'Content-Type: application/json' \
           -H 'X-GitHub-Event: push' \
           -H 'X-Hub-Signature-256: {sig2}' \
@@ -163,7 +171,7 @@
 
     machine.succeed("rm -f /tmp/repo2-result")
     response = machine.succeed(f"""
-        curl -X POST http://localhost:8673/webhooks/github \
+        curl -X POST http://localhost/webhooks/github \
           -H 'Content-Type: application/json' \
           -H 'X-GitHub-Event: push' \
           -H 'X-Hub-Signature-256: {sig3}' \
@@ -188,7 +196,7 @@
 
     machine.succeed("rm -f /tmp/repo1-result")
     response = machine.succeed(f"""
-        curl -X POST http://localhost:8673/webhooks/github \
+        curl -X POST http://localhost/webhooks/github \
           -H 'Content-Type: application/json' \
           -H 'X-GitHub-Event: push' \
           -H 'X-Hub-Signature-256: {bad_sig}' \
@@ -210,7 +218,7 @@
     ping_sig = make_signature(secret, ping_payload)
 
     response = machine.succeed(f"""
-        curl -X POST http://localhost:8673/webhooks/github \
+        curl -X POST http://localhost/webhooks/github \
           -H 'Content-Type: application/json' \
           -H 'X-GitHub-Event: ping' \
           -H 'X-Hub-Signature-256: {ping_sig}' \

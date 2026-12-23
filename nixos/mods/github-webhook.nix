@@ -1,5 +1,6 @@
-# systemd unit for github-webhook GitHub webhook service.
-# See: ../../pkgs/github-webhook/main.go
+# Run signed GitHub push handlers with an optional nginx vhost.
+# GitHub -> nginx /webhooks/github -> github-webhook -> per-repo commands
+# see: nixos/pkgs/github-webhook/main.go
 {
   config,
   lib,
@@ -48,6 +49,13 @@ in
       type = lib.types.package;
       default = phlipPkgsNixos.github-webhook;
       description = "github-webhook package to run.";
+    };
+
+    domain = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "hooks.example.com";
+      description = "Public nginx vhost for /webhooks/github and /healthz.";
     };
 
     port = lib.mkOption {
@@ -139,6 +147,36 @@ in
         is not defined in config.sops.secrets.
       '';
     }) cfg.repos);
+
+    # Proxy webhook deliveries and health checks to the configured listener.
+    services.nginx = lib.mkIf (cfg.domain != null) {
+      enable = true;
+      virtualHosts.${cfg.domain} =
+        let
+          upstream = "http://[::1]:${toString cfg.port}";
+          timeouts = ''
+            proxy_read_timeout 5s;
+            proxy_connect_timeout 5s;
+          '';
+        in
+        {
+          forceSSL = lib.mkDefault true;
+          enableACME = lib.mkDefault true;
+          extraConfig = ''
+            client_max_body_size 256k;
+          '';
+
+          locations."/".return = "404";
+          locations."/webhooks/github" = {
+            proxyPass = "${upstream}/webhooks/github";
+            extraConfig = timeouts;
+          };
+          locations."/healthz" = {
+            proxyPass = "${upstream}/healthz";
+            extraConfig = timeouts;
+          };
+        };
+    };
 
     systemd.services.github-webhook =
       let
